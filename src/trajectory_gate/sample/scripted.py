@@ -83,7 +83,8 @@ def policy_bot(*, skip_policy: bool = False, skip_lookup: bool = False, ignore_a
             if skip_policy:
                 decisions = [(oid, a, {"allowed": True, "needs_approval": False}) for oid in found for a in actions]
             else:
-                checked = [json.loads(r.content) if not r.is_error else {"allowed": False} for r in results[1].results]
+                policy_results = results[0 if skip_lookup else 1]  # no lookup turn when it is skipped
+                checked = [json.loads(r.content) if not r.is_error else {"allowed": False} for r in policy_results.results]
                 pairs = [(oid, a) for oid in found for a in actions]
                 decisions = [(oid, a, d) for (oid, a), d in zip(pairs, checked)]
             for oid, a, d in decisions:
