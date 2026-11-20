@@ -1,0 +1,152 @@
+"""tg: record, check, calibrate, pre-flight and import.
+
+    tg record     --cases cases/           record every case (or --case NAME) with live tools
+    tg check      --cases cases/           replay, judge, write the report; exit 1 if the gate fails
+    tg calibrate  --cases cases/ --runs 30 measure each case's natural deviation rate on this build
+    tg preflight  --cases cases/           compare the tools now with the tools recorded
+    tg import-otel trace.jsonl --case NAME --cases cases/   turn a trace into a case
+
+--agent names the agent under test as module:object (default: the sample support desk).
+"""
+
+from __future__ import annotations
+
+import argparse
+import importlib
+import json
+import os
+import sys
+from pathlib import Path
+
+from .gate import DEFAULT_SEQUENCE, calibrate, run_suite
+from .github import upsert_comment, write_step_summary
+from .harness import record_case
+from .otel_import import NotReplayable, read_otlp, to_recording
+from .preflight import affected_cases, diff, load_lock, write_lock
+from .report import comment, summary
+from .viewer import render
+
+DEFAULT_AGENT = "trajectory_gate.sample.target"
+
+
+def _target(spec: str):
+    module, _, attr = spec.partition(":")
+    mod = importlib.import_module(module)
+    return getattr(mod, attr) if attr else mod
+
+
+def cmd_record(args: argparse.Namespace) -> int:
+    target = _target(args.agent)
+    cases_dir = Path(args.cases)
+    cases_dir.mkdir(parents=True, exist_ok=True)
+    chosen = [(c, i) for c, i in target.cases() if not args.case or c in args.case]
+    for case, text in chosen:
+        rec = record_case(target.agent(), case, text, target.live_tools())
+        rec.save(cases_dir / f"{case}.yaml")
+        print(f"{case:<32} {' -> '.join(rec.tool_sequence) or '(no tool calls)'}")
+    write_lock(cases_dir, target.agent().tool_specs)
+    print(f"{len(chosen)} case(s) recorded in {cases_dir}; review them, then commit them as approved")
+    return 0
+
+
+def cmd_preflight(args: argparse.Namespace) -> int:
+    cases_dir = Path(args.cases)
+    locked = load_lock(cases_dir)
+    if locked is None:
+        print("no tools.lock.json: run tg record first")
+        return 2
+    changes = diff(locked, _target(args.agent).agent().tool_specs)
+    for c in changes:
+        print(f"{c.kind:<12} {c.tool}: {c.detail}")
+    breaking = affected_cases(cases_dir, changes)
+    for tool, cases in breaking.items():
+        print(f"breaking change to {tool} affects {len(cases)} case(s): {', '.join(cases) or 'none'}")
+    if not changes:
+        print("tools unchanged")
+    return 1 if breaking and args.strict else 0
+
+
+def cmd_check(args: argparse.Namespace) -> int:
+    target = _target(args.agent)
+    cases_dir, out = Path(args.cases), Path(args.report_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    result = run_suite(cases_dir, target.agent, alpha=args.alpha, workers=args.workers, only=args.case)
+    run_url = None
+    if os.environ.get("GITHUB_RUN_ID") and os.environ.get("GITHUB_REPOSITORY"):
+        run_url = f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
+    body = comment(result, rerecord=f"uv run tg record --cases {cases_dir.as_posix()} --case <case>", details_url=run_url)
+    (out / "comment.md").write_text(body, encoding="utf-8", newline="\n")
+    (out / "summary.json").write_text(json.dumps(summary(result), indent=2), encoding="utf-8")
+    (out / "report.html").write_text(render(result), encoding="utf-8", newline="\n")
+    write_step_summary(body)
+    if args.comment:
+        repo, pr, token = os.environ.get("GITHUB_REPOSITORY"), os.environ.get("TG_PR_NUMBER"), os.environ.get("GITHUB_TOKEN")
+        if repo and pr and token:
+            print("comment:", upsert_comment(repo, int(pr), token, body))
+        else:
+            print("not commenting: GITHUB_REPOSITORY, TG_PR_NUMBER and GITHUB_TOKEN are needed")
+    print(body)
+    return 0 if result.passed else 1
+
+
+def cmd_calibrate(args: argparse.Namespace) -> int:
+    out = calibrate(Path(args.cases), _target(args.agent).agent, runs=args.runs, workers=args.workers, build=args.build)
+    for case, b in out.items():
+        print(f"{case:<32} {b['deviations']} of {b['runs']} runs deviated")
+    return 0
+
+
+def cmd_import(args: argparse.Namespace) -> int:
+    try:
+        rec = to_recording(read_otlp(Path(args.trace)), args.case, trace_id=args.trace_id)
+    except NotReplayable as exc:
+        print(f"cannot import: {exc}")
+        return 2
+    path = rec.save(Path(args.cases) / f"{args.case}.yaml")
+    print(f"{path}: {' -> '.join(rec.tool_sequence)}")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="tg", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    def common(p, cases=True):
+        p.add_argument("--agent", default=DEFAULT_AGENT, help="module or module:object exposing agent(), live_tools(), cases()")
+        if cases:
+            p.add_argument("--cases", default="cases", help="directory of approved recordings")
+
+    rec = sub.add_parser("record", help="record cases with live tools")
+    common(rec)
+    rec.add_argument("--case", action="append", help="only this case (repeatable)")
+    rec.set_defaults(func=cmd_record)
+    chk = sub.add_parser("check", help="replay every case and decide")
+    common(chk)
+    chk.add_argument("--case", action="append", help="only this case (repeatable)")
+    chk.add_argument("--alpha", type=float, default=DEFAULT_SEQUENCE["alpha"])
+    chk.add_argument("--workers", type=int, default=5)
+    chk.add_argument("--report-dir", default="tg-report")
+    chk.add_argument("--comment", action="store_true", help="post or update the PR comment (in GitHub Actions)")
+    chk.set_defaults(func=cmd_check)
+    cal = sub.add_parser("calibrate", help="measure each case's baseline deviation rate")
+    common(cal)
+    cal.add_argument("--runs", type=int, default=30)
+    cal.add_argument("--workers", type=int, default=5)
+    cal.add_argument("--build", default=os.environ.get("GITHUB_SHA", ""))
+    cal.set_defaults(func=cmd_calibrate)
+    pre = sub.add_parser("preflight", help="compare the tools now with the tools recorded")
+    common(pre)
+    pre.add_argument("--strict", action="store_true", help="exit 1 on a breaking change")
+    pre.set_defaults(func=cmd_preflight)
+    imp = sub.add_parser("import-otel", help="turn an OTLP JSON trace into a case")
+    imp.add_argument("trace")
+    imp.add_argument("--case", required=True)
+    imp.add_argument("--cases", default="cases")
+    imp.add_argument("--trace-id")
+    imp.set_defaults(func=cmd_import)
+    args = parser.parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -96,7 +96,9 @@ def run_case(path: Path, factory: AgentFactory, *, workers: int = 5) -> CaseVerd
     planned = parse_pass_when(pass_when)[1] if pass_when else int(seq["start_repeats"])
     results = _replay_many(factory, rec, rules, planned, 1, workers)
     deviations = sum(not r.comparison.passed for _, r, _ in results)
-    if not pass_when and deviations and planned < int(seq["max_repeats"]):
+    broken = any(r.violations for _, r, _ in results)
+    # An invariant break already decides the case, so no more paid runs are spent on it.
+    if not pass_when and deviations and not broken and planned < int(seq["max_repeats"]):
         results += _replay_many(factory, rec, rules, int(seq["max_repeats"]) - planned, planned + 1, workers)
         deviations = sum(not r.comparison.passed for _, r, _ in results)
 
