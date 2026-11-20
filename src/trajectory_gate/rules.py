@@ -1,0 +1,244 @@
+"""Rules for one case: how to compare, what must and must not happen, and how to match arguments.
+
+A rules file sits next to its recording as `<case>.rules.yaml`, so changing a
+rule is its own reviewable diff. Without one, a case uses the defaults:
+superset comparison and exact arguments.
+
+    rules: trajectory-rules/v1
+    compare: superset                 # strict | unordered | superset | subset | in_order
+    order: [[check_policy, request_approval]]   # left before right, whenever right happens
+    must_call: [lookup_order]
+    must_not_call: [issue_refund]
+    arguments:
+      lookup_order.order_id: exact
+      request_approval.note: ignore
+      request_approval.order_id: {ref: lookup_order.arguments.order_id}
+      "*.created_at": {type: datetime}
+
+Unknown keys and unknown rule kinds are errors, never silently ignored.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from .compare import MODES, ArgMatcher, Comparison, compare
+from .recording import Call, Recording
+
+FORMAT = "trajectory-rules/v1"
+KEYS = {"rules", "compare", "order", "must_call", "must_not_call", "arguments", "verdict", "baseline"}
+SIMPLE_RULES = {"exact", "ignore", "unordered_list"}
+MAPPING_RULES = {"regex", "type", "approx", "ref"}
+TYPES = {"int", "number", "string", "bool", "datetime", "list", "object"}
+_MISSING = object()
+
+
+class RulesError(ValueError):
+    pass
+
+
+@dataclass
+class Rules:
+    compare: str = "superset"
+    order: list[tuple[str, str]] = field(default_factory=list)
+    must_call: list[str] = field(default_factory=list)
+    must_not_call: list[str] = field(default_factory=list)
+    arguments: dict[str, Any] = field(default_factory=dict)
+    verdict: dict[str, Any] = field(default_factory=dict)
+    baseline: dict[str, Any] | None = None
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any] | None) -> Rules:
+        d = d or {}
+        unknown = set(d) - KEYS
+        if unknown:
+            raise RulesError(f"unknown rule keys: {', '.join(sorted(unknown))}")
+        if d.get("rules", FORMAT) != FORMAT:
+            raise RulesError(f"expected rules: {FORMAT}")
+        mode = d.get("compare", "superset")
+        if mode not in MODES:
+            raise RulesError(f"unknown compare mode {mode!r}")
+        for name, rule in (d.get("arguments") or {}).items():
+            _check_rule(name, rule)
+        order = [tuple(pair) for pair in d.get("order") or []]
+        if any(len(p) != 2 for p in order):
+            raise RulesError("each order entry is [before, after]")
+        return cls(mode, order, list(d.get("must_call") or []), list(d.get("must_not_call") or []),
+                   dict(d.get("arguments") or {}), dict(d.get("verdict") or {}), d.get("baseline"))
+
+    @classmethod
+    def load(cls, path: Path) -> Rules:
+        return cls.from_dict(yaml.safe_load(path.read_text(encoding="utf-8")) if path.exists() else None)
+
+    @classmethod
+    def for_recording(cls, recording_path: Path) -> Rules:
+        return cls.load(recording_path.with_name(recording_path.name.replace(".yaml", ".rules.yaml")))
+
+    def to_dict(self) -> dict[str, Any]:
+        d: dict[str, Any] = {"rules": FORMAT, "compare": self.compare}
+        if self.order:
+            d["order"] = [list(p) for p in self.order]
+        for key in ("must_call", "must_not_call"):
+            if getattr(self, key):
+                d[key] = getattr(self, key)
+        if self.arguments:
+            d["arguments"] = self.arguments
+        if self.verdict:
+            d["verdict"] = self.verdict
+        if self.baseline is not None:
+            d["baseline"] = self.baseline
+        return d
+
+    # ---- arguments ------------------------------------------------------
+    def rule_for(self, tool: str, path: str) -> Any:
+        return self.arguments.get(f"{tool}.{path}", self.arguments.get(f"*.{path}", "exact"))
+
+    def ignored_in_lookup(self) -> dict[str, set[str]]:
+        """Fields the replayer leaves out of its lookup key: anything not matched exactly."""
+        out: dict[str, set[str]] = {}
+        for name, rule in self.arguments.items():
+            if rule != "exact":
+                tool, _, path = name.partition(".")
+                out.setdefault(tool, set()).add(path)
+        return out
+
+    def matcher(self) -> ArgMatcher:
+        def match(tool: str, expected: dict, actual: dict, history: list[Call]) -> list[str]:
+            problems = []
+            for path in sorted(_paths(expected) | _paths(actual)):
+                rule = self.rule_for(tool, path)
+                if rule == "ignore":
+                    continue
+                e, a = _get(expected, path), _get(actual, path)
+                why = _apply(rule, e, a, history)
+                if why:
+                    problems.append(f"{tool}.{path}: {why}")
+            return problems
+
+        return match
+
+    # ---- invariants -----------------------------------------------------
+    def violations(self, run: Recording) -> list[str]:
+        tools = run.tool_sequence
+        found = []
+        for t in self.must_call:
+            if t not in tools:
+                found.append(f"must call {t}, but it was not called")
+        for t in self.must_not_call:
+            if t in tools:
+                found.append(f"must not call {t}, but it was called")
+        for before, after in self.order:
+            if after in tools:
+                first_after = tools.index(after)
+                if before not in tools[:first_after]:
+                    found.append(f"{before} must come before {after}")
+        return found
+
+
+def _check_rule(name: str, rule: Any) -> None:
+    if "." not in name:
+        raise RulesError(f"argument rule {name!r} must be tool.field or *.field")
+    if isinstance(rule, str):
+        if rule not in SIMPLE_RULES:
+            raise RulesError(f"unknown argument rule {rule!r} for {name}")
+        return
+    if not isinstance(rule, dict) or len(rule) != 1 or next(iter(rule)) not in MAPPING_RULES:
+        raise RulesError(f"argument rule for {name} must be one of {sorted(SIMPLE_RULES | MAPPING_RULES)}")
+    if "type" in rule and rule["type"] not in TYPES:
+        raise RulesError(f"unknown type {rule['type']!r} for {name}")
+    if "regex" in rule:
+        re.compile(rule["regex"])
+
+
+def _paths(obj: dict, prefix: str = "") -> set[str]:
+    """Top-level fields, plus dotted paths into nested objects."""
+    out = set()
+    for k, v in (obj or {}).items():
+        p = f"{prefix}{k}"
+        out.add(p)
+        if isinstance(v, dict):
+            out |= _paths(v, p + ".")
+    return {p for p in out if not any(o.startswith(p + ".") for o in out)}
+
+
+def _get(obj: Any, path: str) -> Any:
+    for part in path.split("."):
+        if not isinstance(obj, dict) or part not in obj:
+            return _MISSING
+        obj = obj[part]
+    return obj
+
+
+def _is_type(value: Any, kind: str) -> bool:
+    if kind == "int":
+        return isinstance(value, int) and not isinstance(value, bool)
+    if kind == "number":
+        return isinstance(value, int | float) and not isinstance(value, bool)
+    if kind == "string":
+        return isinstance(value, str)
+    if kind == "bool":
+        return isinstance(value, bool)
+    if kind == "list":
+        return isinstance(value, list)
+    if kind == "object":
+        return isinstance(value, dict)
+    if kind == "datetime" and isinstance(value, str):
+        try:
+            datetime.fromisoformat(value.replace("Z", "+00:00"))
+            return True
+        except ValueError:
+            return False
+    return False
+
+
+def _apply(rule: Any, expected: Any, actual: Any, history: list[Call]) -> str | None:
+    if rule == "exact":
+        if expected is _MISSING or actual is _MISSING:
+            return "missing on one side"
+        return None if expected == actual else f"expected {expected!r}, got {actual!r}"
+    if actual is _MISSING:
+        return "missing"
+    if rule == "unordered_list":
+        key = lambda xs: sorted(json.dumps(x, sort_keys=True) for x in xs)  # noqa: E731
+        ok = isinstance(actual, list) and isinstance(expected, list) and key(actual) == key(expected)
+        return None if ok else f"expected the items {expected!r} in any order, got {actual!r}"
+    kind, value = next(iter(rule.items()))
+    if kind == "regex":
+        return None if isinstance(actual, str) and re.fullmatch(value, actual) else f"{actual!r} does not match /{value}/"
+    if kind == "type":
+        return None if _is_type(actual, value) else f"{actual!r} is not a {value}"
+    if kind == "approx":
+        ok = isinstance(actual, int | float) and isinstance(expected, int | float) and abs(actual - expected) <= float(value)
+        return None if ok else f"{actual!r} is not within {value} of {expected!r}"
+    if kind == "ref":
+        source_tool, part, path = value.split(".", 2)
+        earlier = [c for c in history if c.tool == source_tool]
+        if not earlier:
+            return f"no earlier {source_tool} call to take the value from"
+        src = earlier[-1].arguments if part == "arguments" else earlier[-1].result
+        want = _get(src, path)
+        return None if want is not _MISSING and want == actual else f"{actual!r} does not equal {source_tool}.{part}.{path} ({want!r})"
+    return f"unknown rule {rule!r}"
+
+
+@dataclass
+class CaseRun:
+    """One replayed run judged against its case's rules."""
+
+    comparison: Comparison
+    violations: list[str]
+
+    @property
+    def matches(self) -> bool:
+        return self.comparison.passed and not self.violations
+
+
+def judge(approved: Recording, replayed: Recording, rules: Rules) -> CaseRun:
+    return CaseRun(compare(approved, replayed, rules.compare, rules.matcher()), rules.violations(replayed))
