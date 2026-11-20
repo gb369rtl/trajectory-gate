@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/schemas/trajectory-recording.v1.json",
+  "title": "trajectory-recording/v1",
+  "description": "One agent run as the ordered tool calls it made, grouped into model turns. Field names follow the OpenTelemetry GenAI semantic conventions (gen_ai.*) so a trace can be converted into a recording. Shared by trajectory-gate and agent-tracer.",
+  "type": "object",
+  "required": ["format", "case", "source", "agent", "model", "tools", "input", "turns", "output"],
+  "additionalProperties": false,
+  "properties": {
+    "format": {"const": "trajectory-recording/v1"},
+    "case": {"type": "string", "minLength": 1},
+    "source": {
+      "type": "object",
+      "required": ["kind", "recorded_at"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {"enum": ["live", "otel-import", "replay"]},
+        "trace_id": {"type": ["string", "null"]},
+        "recorded_at": {"type": "string"},
+        "recorder": {"type": "string"},
+        "repeat": {"type": ["integer", "null"]}
+      }
+    },
+    "semconv": {"type": "string", "description": "gen_ai conventions version or commit the names follow"},
+    "agent": {
+      "type": "object",
+      "required": ["name"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {"type": "string", "description": "gen_ai.agent.name"},
+        "build": {"type": ["string", "null"]},
+        "prompt_sha256": {"type": ["string", "null"], "description": "hash of the system instructions"}
+      }
+    },
+    "model": {
+      "type": "object",
+      "required": ["provider", "request_model"],
+      "additionalProperties": false,
+      "properties": {
+        "provider": {"type": "string", "description": "gen_ai.provider.name"},
+        "route": {"type": ["object", "null"], "description": "provider routing, e.g. OpenRouter's pinned order"},
+        "request_model": {"type": "string", "description": "gen_ai.request.model"},
+        "response_model": {"type": ["string", "null"], "description": "gen_ai.response.model"},
+        "effort": {"type": ["string", "null"]}
+      }
+    },
+    "tools": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "schema_sha256"],
+        "additionalProperties": false,
+        "properties": {
+          "name": {"type": "string"},
+          "type": {"type": "string"},
+          "schema_sha256": {"type": "string"}
+        }
+      }
+    },
+    "environment": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {"frozen_now": {"type": ["string", "null"]}}
+    },
+    "input": {
+      "type": "object",
+      "required": ["messages"],
+      "additionalProperties": false,
+      "properties": {"messages": {"$ref": "#/$defs/messages"}}
+    },
+    "turns": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["turn", "calls"],
+        "additionalProperties": false,
+        "properties": {
+          "turn": {"type": "integer", "minimum": 1},
+          "calls": {"type": "array", "items": {"$ref": "#/$defs/call"}}
+        }
+      }
+    },
+    "output": {
+      "type": "object",
+      "required": ["messages"],
+      "additionalProperties": false,
+      "properties": {
+        "messages": {"$ref": "#/$defs/messages"},
+        "finish_reason": {"type": ["string", "null"]}
+      }
+    },
+    "usage": {"type": ["object", "null"]},
+    "redactions": {"type": "array", "items": {"type": "object"}}
+  },
+  "$defs": {
+    "messages": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["role", "parts"],
+        "properties": {
+          "role": {"type": "string"},
+          "parts": {"type": "array", "items": {"type": "object", "required": ["type"]}}
+        }
+      }
+    },
+    "call": {
+      "type": "object",
+      "required": ["call_id", "tool", "arguments", "status"],
+      "additionalProperties": false,
+      "properties": {
+        "call_id": {"type": "string", "description": "gen_ai.tool.call.id"},
+        "tool": {"type": "string", "description": "gen_ai.tool.name"},
+        "arguments": {"type": "object", "description": "gen_ai.tool.call.arguments"},
+        "status": {"enum": ["ok", "error"]},
+        "result": {"description": "gen_ai.tool.call.result"},
+        "error": {"type": ["object", "null"], "properties": {"type": {"type": "string"}, "message": {"type": "string"}}},
+        "duration_ms": {"type": ["number", "null"]},
+        "served": {"enum": ["recorded", "miss", null], "description": "replay only: where the result came from"}
+      }
+    }
+  }
+}
