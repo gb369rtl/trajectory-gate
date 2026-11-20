@@ -96,6 +96,22 @@ def cmd_calibrate(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_study(args: argparse.Namespace) -> int:
+    from .harness import ToolAgent
+    from .llm import default_spec, make_llm
+    from .study.run import run_study
+
+    study_model = args.model or os.environ.get("TG_MODEL") or default_spec()
+
+    def agent_for(v) -> ToolAgent:
+        return ToolAgent(name="support-desk", system_prompt=v.prompt, tool_specs=list(v.tool_specs),
+                         llm=make_llm(v.model or study_model), effort=v.effort or args.effort)
+
+    result = run_study(Path(args.cases), agent_for, Path(args.out), aa_runs=args.aa_runs, workers=args.workers)
+    print(json.dumps(result, indent=2))
+    return 0
+
+
 def cmd_import(args: argparse.Namespace) -> int:
     try:
         rec = to_recording(read_otlp(Path(args.trace)), args.case, trace_id=args.trace_id)
@@ -138,6 +154,14 @@ def main(argv: list[str] | None = None) -> int:
     common(pre)
     pre.add_argument("--strict", action="store_true", help="exit 1 on a breaking change")
     pre.set_defaults(func=cmd_preflight)
+    st = sub.add_parser("study", help="the seeded-regression study on the sample agent (needs a model key)")
+    st.add_argument("--cases", default="cases")
+    st.add_argument("--out", default="study")
+    st.add_argument("--model", help="provider:model for the sample agent (default TG_MODEL, then LLM_MODEL)")
+    st.add_argument("--effort", default="low")
+    st.add_argument("--aa-runs", type=int, default=20)
+    st.add_argument("--workers", type=int, default=5)
+    st.set_defaults(func=cmd_study)
     imp = sub.add_parser("import-otel", help="turn an OTLP JSON trace into a case")
     imp.add_argument("trace")
     imp.add_argument("--case", required=True)
