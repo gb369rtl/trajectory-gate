@@ -1,0 +1,30 @@
+[project]
+name = "trajectory-gate"
+version = "0.1.0"
+description = "A check on every pull request that replays recorded agent runs and blocks the merge when the sequence of tool calls drifts from the approved one"
+readme = "README.md"
+authors = [
+    { name = "Geetam", email = "gb369rtl@gmail.com" }
+]
+requires-python = ">=3.15"
+dependencies = [
+    "anthropic>=2.11.0",
+    "google-genai>=3.6.1",
+    "jsonschema>=4.26.0",
+    "openai>=3.57.0",
+    "pydantic>=2.14.4",
+    "pyyaml>=6.0.3",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.9,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["tests"]
