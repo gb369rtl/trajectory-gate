@@ -1,0 +1,76 @@
+# Copy to .github/workflows/trajectory-gate.yml in the repository whose agent you gate.
+#
+# Safety, in short:
+# - Runs on pull_request, never pull_request_target, so PR code never runs with
+#   the base repository's privileges.
+# - Pull requests from forks get no secrets from GitHub, so the model cannot be
+#   called; the job says a maintainer run is needed instead of failing. A
+#   maintainer re-runs it by adding the `run-trajectory-gate` label, which the
+#   protected `trajectory-gate` environment (with required reviewers) gates.
+# - No workflow-level `paths:` filter: a required check whose workflow is
+#   skipped stays "Pending" and blocks the merge. A step decides instead, and
+#   reports success when nothing that shapes the agent changed.
+# - Least privilege: read the code, write the PR comment, nothing else.
+name: trajectory-gate
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: trajectory-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: ${{ github.event.pull_request.head.repo.fork && 'trajectory-gate' || '' }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Did anything that shapes the agent change?
+        id: changes
+        run: |
+          base="${{ github.event.pull_request.base.sha }}"
+          if git diff --name-only "$base" HEAD | grep -E '^(prompts/|tools/|agent/|src/|cases/|pyproject.toml|uv.lock)'; then
+            echo "relevant=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "relevant=false" >> "$GITHUB_OUTPUT"
+            echo "No prompt, tool, agent or case changes: trajectory check not needed." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Fork pull request without maintainer approval
+        if: steps.changes.outputs.relevant == 'true' && github.event.pull_request.head.repo.fork && !contains(github.event.pull_request.labels.*.name, 'run-trajectory-gate')
+        run: |
+          echo "This pull request comes from a fork, so it has no model key. A maintainer can add the run-trajectory-gate label to run the check." >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: astral-sh/setup-uv@v7
+        if: steps.changes.outputs.relevant == 'true' && (!github.event.pull_request.head.repo.fork || contains(github.event.pull_request.labels.*.name, 'run-trajectory-gate'))
+
+      - name: Tool pre-flight
+        if: steps.changes.outputs.relevant == 'true' && (!github.event.pull_request.head.repo.fork || contains(github.event.pull_request.labels.*.name, 'run-trajectory-gate'))
+        run: uv run tg preflight --cases cases
+
+      - name: Replay the approved runs
+        if: steps.changes.outputs.relevant == 'true' && (!github.event.pull_request.head.repo.fork || contains(github.event.pull_request.labels.*.name, 'run-trajectory-gate'))
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          TG_MODEL: ${{ vars.TG_MODEL }}
+          TG_PR_NUMBER: ${{ github.event.pull_request.number }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: uv run tg check --cases cases --report-dir tg-report --comment
+
+      - name: Upload the route diagrams
+        if: always() && steps.changes.outputs.relevant == 'true'
+        uses: actions/upload-artifact@v5
+        with:
+          name: trajectory-gate-report
+          path: tg-report/
+          if-no-files-found: ignore
