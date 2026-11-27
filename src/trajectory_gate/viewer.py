@@ -1,176 +1,289 @@
-"""A static HTML page for one check: the timetable of cases and a line diagram per case.
+"""Draw a check: the timetable of cases and a line diagram per case (Interlocking theme).
 
-Interlocking theme: a railway signal box. The approved route is the top line and
-each replayed run is a line below it; tool calls are stations. A skipped step is
-a hollow station with a break in the line, an extra call is a station on a spur
-below, and a call with different arguments is a drifted station filled with
-signal yellow inside an ink casing. One self-contained file, uploaded as a CI
-artifact; nothing animates.
+A railway signal box. The approved route is the top line and each replayed run
+is a line below it; tool calls are stations. A skipped step is a hollow station
+with a break in the line, an extra call is a station on a spur below, and a call
+with different arguments is a drifted station filled with signal yellow inside
+an ink casing. Where a failing run first leaves the route, a signal stands over
+the station. Hovering or focusing a station highlights the same step on every
+line; nothing else moves.
+
+Everything here draws from the check record (report.check_record), so the
+static report written by `tg check` and the pages of `tg serve` show the same
+diagram. The static report is one self-contained file, fonts included, uploaded
+as a CI artifact.
 """
 
 from __future__ import annotations
 
+import base64
 import html
+import json
+import re
 from datetime import UTC, datetime
+from functools import cache
+from importlib import resources
+from typing import Any
 
-from .compare import Row
-from .gate import CaseVerdict, SuiteResult
-from .report import _explain
+COL = 150    # distance between stations
+ROW = 80     # distance between lines, with room for a signal over a station
+X0 = 72      # first station; its label is centred under it
+TOP = 32     # the approved line
+BOTTOM = 60  # room under the last line for a spur and its label
+LABELS = 76  # width of the run-label column
 
-COL = 150   # distance between stations
-ROW = 64    # distance between lines
-LEFT = 96   # room for the run labels
-TOP = 34
-
-CSS = """
-:root{--ground:#FFFFFF;--ink:#0E1012;--ink-2:#4D535A;--rule:#8A9097;--hair:#C7CCD1;--signal:#FFC400;--proceed:#0B6E35;--stop:#B8121C;--caution:#8A4B00;--focus:#0E1012}
-*{box-sizing:border-box}
-body{margin:0;background:var(--ground);color:var(--ink);font:400 15px/22px "Overpass",system-ui,sans-serif;font-variant-numeric:tabular-nums}
-main{max-width:1440px;margin:0 auto;padding:40px 24px 80px;display:grid;grid-template-columns:repeat(12,minmax(0,1fr));column-gap:24px}
-header{grid-column:1/-1;border-top:2px solid var(--ink);padding-top:16px;margin-bottom:24px}
-h1{font-size:28px;line-height:32px;font-weight:700;margin:0 0 4px}
-.sub{color:var(--ink-2);margin:0}
-.timetable{grid-column:1/4;align-self:start;position:sticky;top:16px}
-.lines{grid-column:4/-1;min-width:0}
-table{border-collapse:collapse;width:100%}
-th{text-align:left;font-weight:600;font-size:13px;color:var(--ink-2);padding:4px 6px;border-bottom:2px solid var(--ink)}
-td{height:32px;padding:4px 6px;border-bottom:1px solid var(--hair);font-size:14px}
-td.num{text-align:right}
-.pass{color:var(--proceed)} .fail{color:var(--stop)} .error{color:var(--caution)}
-a{color:var(--ink);text-underline-offset:3px}
-:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
-details{border-top:2px solid var(--ink);padding:12px 0 20px}
-summary{cursor:pointer;font-size:20px;line-height:28px;font-weight:700;list-style-position:outside}
-summary .state{font-size:15px;font-weight:600;margin-left:12px}
-.why{margin:8px 0 12px;color:var(--ink)}
-.why li{margin:2px 0}
-.scroll{overflow-x:auto;border-top:1px solid var(--hair)}
-svg text{font-family:"Overpass Mono",ui-monospace,monospace;font-size:12px;fill:var(--ink)}
-svg .label{font-family:"Overpass",system-ui,sans-serif;font-size:13px;fill:var(--ink-2)}
-svg .line{stroke:var(--ink);stroke-width:3;fill:none}
-svg .break{stroke:var(--rule);stroke-width:2;stroke-dasharray:3 5;fill:none}
-svg .spur{stroke:var(--ink-2);stroke-width:2;fill:none}
-svg .station{fill:var(--ground);stroke:var(--ink);stroke-width:3}
-svg .station.hit{fill:var(--ink)}
-svg .station.drift{fill:var(--signal)}
-svg .station.extra{fill:var(--ground);stroke:var(--ink-2)}
-svg g.step:hover .station,svg g.step:focus .station{stroke-width:5}
-.legend{display:flex;gap:24px;flex-wrap:wrap;color:var(--ink-2);font-size:13px;margin:8px 0 0}
-.legend svg{vertical-align:middle;margin-right:6px}
-.args{font:400 13px/20px "Overpass Mono",ui-monospace,monospace;white-space:pre-wrap;margin:8px 0 0}
-@media (max-width:900px){.timetable,.lines{grid-column:1/-1;position:static}}
+# Hover or focus on a station highlights the same approved step on every line of its diagram.
+LINK_SCRIPT = """
+(function(){
+  function clear(){document.querySelectorAll('g.step.linked').forEach(function(g){g.classList.remove('linked')})}
+  function link(e){
+    var g=e.target.closest&&e.target.closest('g.step[data-step]');
+    clear();
+    if(!g)return;
+    g.ownerSVGElement.querySelectorAll('g.step[data-step="'+g.dataset.step+'"]').forEach(function(x){x.classList.add('linked')});
+  }
+  document.addEventListener('mouseover',link);document.addEventListener('focusin',link);
+  document.addEventListener('mouseleave',clear,true);
+})();
 """
 
 
-def _layout(rows: list[Row]) -> list[tuple[str, float, Row]]:
-    """(kind, x position, row) for one run; extras sit between the approved stations around them."""
-    out: list[tuple[str, float, Row]] = []
+def esc(value: Any) -> str:
+    return html.escape(str(value), quote=True)
+
+
+def code_html(text: str) -> str:
+    """Escape a sentence written for markdown, turning `tool` into <code>tool</code>."""
+    return re.sub(r"`([^`]+)`", r"<code>\1</code>", esc(text))
+
+
+def args_text(arguments: dict[str, Any] | None) -> str:
+    return json.dumps(arguments or {}, ensure_ascii=False, sort_keys=True)
+
+
+def slug(case: str) -> str:
+    return "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in case)
+
+
+@cache
+def theme_css() -> str:
+    return resources.files("trajectory_gate").joinpath("static/theme.css").read_text(encoding="utf-8")
+
+
+@cache
+def _inline_css() -> str:
+    """The theme with its fonts embedded, for a report that opens offline."""
+    css = theme_css()
+    for name in ("overpass.woff2", "overpass-mono.woff2"):
+        data = base64.b64encode(resources.files("trajectory_gate").joinpath(f"static/fonts/{name}").read_bytes()).decode()
+        css = css.replace(f"url(fonts/{name})", f"url(data:font/woff2;base64,{data})")
+    return css
+
+
+# ---- the diagram ----------------------------------------------------------
+
+def _layout(rows: list[dict[str, Any]]) -> list[tuple[int, str, float, dict[str, Any]]]:
+    """(row index, kind, x, row) for one run; extras sit between the approved stations around them."""
+    out: list[tuple[int, str, float, dict[str, Any]]] = []
     col = 0
-    pending: list[Row] = []
+    pending: list[tuple[int, dict[str, Any]]] = []
 
     def flush() -> None:
         # Spread the extras evenly between the previous station (col - 1) and the next one (col).
-        start = LEFT + (col - 1) * COL
-        for k, e in enumerate(pending):
-            out.append(("extra", max(LEFT / 2, start + COL * (k + 1) / (len(pending) + 1)), e))
+        start = X0 + (col - 1) * COL
+        for n, (k, e) in enumerate(pending):
+            out.append((k, "extra", max(X0 / 2, start + COL * (n + 1) / (len(pending) + 1)), e))
         pending.clear()
 
-    for r in rows:
-        if r.status == "extra":
-            pending.append(r)
+    for k, r in enumerate(rows):
+        if r["status"] == "extra":
+            pending.append((k, r))
             continue
         flush()
-        out.append((r.status, LEFT + col * COL, r))
+        out.append((k, r["status"], X0 + col * COL, r))
         col += 1
     flush()
     return out
 
 
-def _svg(v: CaseVerdict) -> str:
-    approved_rows = v.runs[0].comparison.rows if v.runs else []
-    stations = [r.expected for r in approved_rows if r.expected is not None]
-    runs = [(i, r) for i, r in enumerate(v.runs, start=1)]
-    width = LEFT + max(len(stations), 1) * COL + 40
-    height = TOP + (len(runs) + 1) * ROW
-    parts = [f'<svg viewBox="0 0 {width} {height}" width="{width}" height="{height}" role="img" aria-label="Route diagram for {html.escape(v.case)}">']
+def _station(x: float, y: float, cls: str, label: str, title: str, *, step: int | None = None, ident: str | None = None) -> str:
+    attrs = f' data-step="{step}"' if step is not None else ""
+    attrs += f' id="{esc(ident)}"' if ident else ""
+    return (f'<g class="step" tabindex="0"{attrs}><title>{esc(title)}</title>'
+            f'<circle class="ring" cx="{x}" cy="{y}" r="15"/>'
+            f'<circle class="station {cls}" cx="{x}" cy="{y}" r="9"/>'
+            f'<text x="{x}" y="{y + 26}" text-anchor="middle">{esc(label[:18])}</text></g>')
 
-    def station(x: float, y: float, cls: str, label: str, title: str) -> str:
-        return (f'<g class="step" tabindex="0"><title>{html.escape(title)}</title>'
-                f'<circle class="station {cls}" cx="{x}" cy="{y}" r="9"/>'
-                f'<text x="{x}" y="{y + 26}" text-anchor="middle">{html.escape(label[:18])}</text></g>')
 
+def _signal(x: float, y: float) -> str:
+    """A signal at danger over a station: a yellow aspect cased in ink, on a post."""
+    return (f'<g class="signal" aria-hidden="true"><line class="post" x1="{x}" y1="{y - 12}" x2="{x}" y2="{y - 22}"/>'
+            f'<rect class="aspect" x="{x - 6}" y="{y - 38}" width="12" height="16"/></g>')
+
+
+def route_svg(case: dict[str, Any], *, ids: bool = True) -> str:
+    """The approved line, then one line per distinct route the runs took, labelled with its runs.
+
+    Labels sit in their own column so they stay put while the line scrolls sideways.
+    """
+    stations = case.get("approved") or []
+    routes = case.get("routes") or []
+    name = slug(case["case"])
+    width = X0 + max(len(stations) - 1, 0) * COL + X0
+    height = TOP + len(routes) * ROW + BOTTOM
+    labels = [f'<svg class="labels" width="{LABELS}" height="{height}" aria-hidden="true">',
+              f'<text class="label" x="8" y="{TOP + 4}">approved</text>']
+    parts = [f'<svg viewBox="0 0 {width} {height}" width="{width}" height="{height}" role="img" '
+             f'aria-label="Route diagram for {esc(case["case"])}: the approved route and the {len(routes)} route(s) its runs took">']
     y = TOP
-    parts.append(f'<text class="label" x="8" y="{y + 4}">approved</text>')
     if stations:
-        parts.append(f'<line class="line" x1="{LEFT}" y1="{y}" x2="{LEFT + (len(stations) - 1) * COL}" y2="{y}"/>')
+        parts.append(f'<line class="line" x1="{X0}" y1="{y}" x2="{X0 + (len(stations) - 1) * COL}" y2="{y}"/>')
     for k, s in enumerate(stations):
-        parts.append(station(LEFT + k * COL, y, "hit", s.tool, f"step {k + 1}: {s.tool} {s.arguments}"))
-    for i, run in runs:
+        parts.append(_station(X0 + k * COL, y, "hit", s["tool"], f"step {k + 1}: {s['tool']} {args_text(s['arguments'])}", step=k))
+    first = (case.get("divergence") or {}).get("route")
+    for i, route in enumerate(routes, start=1):
         y = TOP + i * ROW
-        parts.append(f'<text class="label" x="8" y="{y + 4}">run {i}</text>')
-        placed = _layout(run.comparison.rows)
-        main = [(x, kind) for kind, x, _ in placed if kind != "extra"]
-        for (x1, k1), (x2, k2) in zip(main, main[1:]):
+        who = route["label"]
+        labels.append(f'<text class="label" x="8" y="{y + 4}"><title>{esc(", ".join(map(str, route["runs"])))}</title>{esc(who)}</text>')
+        placed = _layout(route["rows"])
+        main = [(x, kind) for _, kind, x, _ in placed if kind != "extra"]
+        for (x1, k1), (x2, k2) in zip(main, main[1:], strict=False):
             cls = "break" if "missing" in (k1, k2) else "line"
             parts.append(f'<line class="{cls}" x1="{x1}" y1="{y}" x2="{x2}" y2="{y}"/>')
-        for kind, x, r in placed:
+        step = 0
+        for k, kind, x, r in placed:
+            here = route.get("diverged_at") == k
+            ident = None
+            if ids:
+                ident = f"diverge-{name}" if here and route["route"] == first else f"{name}-route{route['route']}-row{k}"
+            if here:
+                parts.append(_signal(x, y))
             if kind == "extra":
                 sy = y + 22
+                act = r["actual"]
                 parts.append(f'<path class="spur" d="M{x - 16} {y} L{x} {sy} L{x + 16} {y}"/>')
-                parts.append(station(x, sy, "extra", "+" + r.actual.tool, f"extra call: {r.actual.tool} {r.actual.arguments}"))
-            elif kind == "missing":
-                parts.append(station(x, y, "", "", f"skipped: {r.expected.tool}"))
+                parts.append(_station(x, sy, "extra", "+" + act["tool"], f"{who}, extra call: {act['tool']} {args_text(act['arguments'])}", ident=ident))
+                continue
+            exp, act = r["expected"], r["actual"]
+            if kind == "missing":
+                parts.append(_station(x, y, "", "", f"{who}, step {step + 1} skipped: {exp['tool']}", step=step, ident=ident))
             elif kind == "args_differ":
-                parts.append(station(x, y, "drift", r.actual.tool, f"{r.actual.tool}: " + "; ".join(r.reasons)))
+                parts.append(_station(x, y, "drift", act["tool"], f"{who}, step {step + 1}: " + "; ".join(r["reasons"]), step=step, ident=ident))
             else:
-                parts.append(station(x, y, "hit", "", f"{r.actual.tool} {r.actual.arguments}"))
+                parts.append(_station(x, y, "hit", "", f"{who}, step {step + 1}: {act['tool']} {args_text(act['arguments'])}", step=step, ident=ident))
+            step += 1
     parts.append("</svg>")
-    return "".join(parts)
+    labels.append("</svg>")
+    return f'<div class="route">{"".join(labels)}<div class="scroll">{"".join(parts)}</div></div>'
+
+
+def _glyph(body: str) -> str:
+    return f'<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">{body}</svg>'
 
 
 LEGEND = (
-    '<p class="legend">'
-    '<span><svg width="20" height="20"><circle cx="10" cy="10" r="7" fill="#0E1012"/></svg>call made as approved</span>'
-    '<span><svg width="20" height="20"><circle cx="10" cy="10" r="7" fill="#fff" stroke="#0E1012" stroke-width="3"/></svg>approved call skipped</span>'
-    '<span><svg width="20" height="20"><circle cx="10" cy="10" r="7" fill="#FFC400" stroke="#0E1012" stroke-width="3"/></svg>called with different arguments</span>'
-    '<span><svg width="20" height="20"><circle cx="10" cy="10" r="7" fill="#fff" stroke="#4D535A" stroke-width="3"/></svg>extra call, on a spur below the line</span>'
-    "</p>"
+    '<ul class="legend" aria-label="Legend">'
+    f'<li>{_glyph("<circle cx=\"10\" cy=\"10\" r=\"7\" fill=\"#0E1012\"/>")}call made as approved</li>'
+    f'<li>{_glyph("<circle cx=\"10\" cy=\"10\" r=\"7\" fill=\"#fff\" stroke=\"#0E1012\" stroke-width=\"3\"/>")}approved call skipped</li>'
+    f'<li>{_glyph("<circle cx=\"10\" cy=\"10\" r=\"7\" fill=\"#FFC400\" stroke=\"#0E1012\" stroke-width=\"3\"/>")}called with different arguments</li>'
+    f'<li>{_glyph("<circle cx=\"10\" cy=\"10\" r=\"7\" fill=\"#fff\" stroke=\"#4D535A\" stroke-width=\"3\"/>")}extra call, on a spur below the line</li>'
+    f'<li>{_glyph("<rect x=\"4\" y=\"1\" width=\"12\" height=\"16\" fill=\"#FFC400\" stroke=\"#0E1012\" stroke-width=\"2\"/>")}where a run first left the route</li>'
+    "</ul>"
 )
 
 
-def render(result: SuiteResult, *, title: str = "Trajectory check") -> str:
-    when = datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
-    verdict = "passed" if result.passed else f"failed: {len(result.failed)} of {len(result.verdicts)} cases drifted"
+def diff_lines(case: dict[str, Any]) -> str:
+    """The step where the first failing run diverged, as − approved and + run lines."""
+    where = case.get("divergence")
+    if not where:
+        return ""
+    route = case["routes"][where["route"] - 1]
+    r = route["rows"][where["row"]]
+    exp, act = r["expected"], r["actual"]
+    minus = f"− {exp['tool']} {args_text(exp['arguments'])}" if exp else "− (no call here in the approved route)"
+    plus = f"+ {act['tool']} {args_text(act['arguments'])}" if act else "+ (not called)"
+    if act and act.get("served") == "miss":
+        plus += "   [not in the recording: the replay answered with an error]"
+    return f'<pre class="diff"><span class="del">{esc(minus)}</span>\n{esc(plus)}</pre>'
+
+
+# ---- the static report ----------------------------------------------------
+
+STATE_WORD = {"pass": "passed", "fail": "failed", "error": "error"}
+STATE_GLYPH = {"pass": "■", "fail": "□", "error": "□"}
+
+
+def result_word(status: str) -> str:
+    return f"{STATE_GLYPH.get(status, '·')} {STATE_WORD.get(status, status)}"
+
+
+def verdict_line(record: dict[str, Any]) -> str:
+    c = record["counts"]
+    if record["passed"]:
+        return f"passed: {c['cases']} of {c['cases']} cases follow their approved routes"
+    return f"failed: {c['failed']} of {c['cases']} cases drifted"
+
+
+def ordered(record: dict[str, Any]) -> list[dict[str, Any]]:
+    """Failed and errored cases first, then by name."""
+    return sorted(record["cases"], key=lambda v: (v["status"] == "pass", v["case"]))
+
+
+def _when(record: dict[str, Any]) -> str:
+    stamp = record.get("finished_at")
+    if not stamp:
+        return datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
+    return stamp[:16].replace("T", " ") + " UTC" if stamp.endswith("Z") else stamp
+
+
+def meta_line(*items: str | None) -> str:
+    """Facts on one line, separated by spaced middle dots."""
+    return '<span class="sep" aria-hidden="true">·</span>'.join(f"<span>{esc(x)}</span>" for x in items if x)
+
+
+def model_text(record: dict[str, Any]) -> str:
+    model = record.get("model") or {}
+    if not model:
+        return "model not recorded"
+    if model.get("stand_in"):
+        return f"model {model['model']} (a rule-based stand-in, not a real model)"
+    return f"model {model['provider']}:{model['model']}"
+
+
+def render(record: Any, *, title: str = "Trajectory check") -> str:
+    """The self-contained HTML report for one check (a record, or a SuiteResult)."""
+    if not isinstance(record, dict):
+        from .report import check_record
+
+        record = check_record(record)
     rows = "".join(
-        f'<tr><td><a href="#case-{html.escape(v.case)}">{html.escape(v.case)}</a></td><td class="num">{v.repeats - v.deviations} of {v.repeats}</td>'
-        f'<td class="{v.status}">{"■ passed" if v.status == "pass" else "□ " + ("failed" if v.status == "fail" else "error")}</td></tr>'
-        for v in sorted(result.verdicts, key=lambda v: (v.status == "pass", v.case))
+        f'<tr><td class="case"><a href="#case-{esc(slug(v["case"]))}">{esc(v["case"])}</a></td>'
+        f'<td class="num">{v["repeats"] - v["deviations"]} of {v["repeats"]}</td>'
+        f'<td class="result {v["status"]}">{result_word(v["status"])}</td></tr>'
+        for v in ordered(record)
     )
     cases = []
-    for v in sorted(result.verdicts, key=lambda v: (v.status == "pass", v.case)):
-        why = "".join(f"<li>{html.escape(x)}</li>" for x in (v.violations + _explain(v)))
-        args = "\n".join(
-            f"step {r.expected.tool}: " + "; ".join(r.reasons)
-            for run in v.runs for r in run.comparison.rows if r.status == "args_differ"
-        )
-        state = "passed" if v.status == "pass" else ("failed" if v.status == "fail" else "error")
+    for v in ordered(record):
+        why = "".join(f"<li>{code_html(x)}</li>" for x in v["violations"] + v["explain"])
+        where = v.get("divergence")
         cases.append(
-            f'<details id="case-{html.escape(v.case)}"{" open" if v.status != "pass" else ""}>'
-            f'<summary>{html.escape(v.case)}<span class="state {v.status}">{state}</span></summary>'
-            f'<p class="why">{html.escape(v.reason) if v.reason else "Every run followed the approved route."}</p>'
+            f'<details class="case" id="case-{esc(slug(v["case"]))}"{" open" if v["status"] != "pass" else ""}>'
+            f'<summary>{esc(v["case"])}<span class="state {v["status"]}">{STATE_WORD[v["status"]]}</span></summary>'
+            f'<p class="why">{esc(v["reason"]) if v["reason"] else "Every run followed the approved route."}</p>'
+            + (f'<p><a href="#diverge-{esc(slug(v["case"]))}">{esc(where["text"])}</a></p>' if where else "")
             + (f"<ul class='why'>{why}</ul>" if why else "")
-            + f'<div class="scroll">{_svg(v)}</div>'
-            + (f'<pre class="args">{html.escape(args)}</pre>' if args else "")
+            + (route_svg(v) if v["routes"] or v["approved"] else "")
+            + diff_lines(v)
             + "</details>"
         )
+    sub = meta_line(_when(record), record.get("agent_description") or record.get("agent"), model_text(record),
+                    f"{record['counts']['replays']} replays", f"alpha {record['alpha']}")
     return (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
-        f"<title>{html.escape(title)}</title>"
-        "<link rel='preconnect' href='https://fonts.googleapis.com'><link rel='preconnect' href='https://fonts.gstatic.com' crossorigin>"
-        "<link rel='stylesheet' href='https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;700&family=Overpass+Mono:wght@400&display=swap'>"
-        f"<style>{CSS}</style></head><body><main>"
-        f"<header><h1>{html.escape(title)}: {verdict}</h1><p class='sub'>{when} · alpha {result.alpha}</p>{LEGEND}</header>"
-        f"<section class='timetable' aria-label='Cases'><table><thead><tr><th>Case</th><th>Runs matching</th><th>Result</th></tr></thead><tbody>{rows}</tbody></table></section>"
+        f"<title>{esc(title)}: {esc(verdict_line(record))}</title>"
+        f"<style>{_inline_css()}</style></head><body><main class='grid'>"
+        f"<header class='head'><h1>{esc(title)} {esc(verdict_line(record))}</h1><p class='sub'>{sub}</p>{LEGEND}</header>"
+        f"<section class='timetable' aria-label='Cases'><table><thead><tr><th>Case</th><th class='num'>Runs matching</th><th>Result</th></tr></thead><tbody>{rows}</tbody></table></section>"
         f"<section class='lines' aria-label='Route diagrams'>{''.join(cases)}</section>"
-        "</main></body></html>"
+        f"</main><script>{LINK_SCRIPT}</script></body></html>"
     )

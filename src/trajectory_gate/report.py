@@ -1,18 +1,36 @@
-"""The check's output: a PR comment (GitHub markdown) and a JSON summary.
+"""The check's output: a PR comment (GitHub markdown), a JSON summary and the check record.
 
 The comment is short and readable on its own: a verdict line, a timetable of
 cases, and for each failed case a line diagram of the approved route against the
 runs that drifted, then how to accept the change if it is intended. The full
 picture goes into the HTML viewer uploaded as an artifact.
+
+The check record, check.json (trajectory-check/v1), keeps every run's aligned
+steps and the point where each run left the approved route, so the report can
+be drawn again later: `tg serve` reads it, and so does the static report.
 """
 
 from __future__ import annotations
 
+import json
+import re
 from collections import Counter
+from pathlib import Path
 from typing import Any
 
 from .compare import Row
 from .gate import CaseVerdict, SuiteResult
+from .recording import Call, now_iso
+
+CHECK_FORMAT = "trajectory-check/v1"
+# Which aligned rows fail a run in each comparison mode (the rest are allowed variation).
+FAILING = {
+    "strict": {"missing", "extra", "args_differ"},
+    "unordered": {"missing", "extra", "args_differ"},
+    "superset": {"missing", "args_differ"},
+    "subset": {"extra", "args_differ"},
+    "in_order": {"missing", "args_differ"},
+}
 
 MARKER = "<!-- trajectory-gate -->"
 GAP = "·" * 10
@@ -64,6 +82,15 @@ def _result_word(v: CaseVerdict) -> str:
     return {"pass": "■ passed", "fail": "□ failed", "error": "□ error"}[v.status]
 
 
+def rule_kind(v: CaseVerdict) -> str:
+    """What decided the case: an invariant, the baseline test, or the plain sequence comparison."""
+    if v.violations:
+        return "invariant"
+    if v.p_value is None:
+        return "sequence"
+    return "baseline test" if v.baseline is not None else "no baseline"
+
+
 def comment(result: SuiteResult, *, rerecord: str = "uv run tg record --case <case>", details_url: str | None = None) -> str:
     total = len(result.verdicts)
     failed = result.failed
@@ -74,7 +101,7 @@ def comment(result: SuiteResult, *, rerecord: str = "uv run tg record --case <ca
         lines += ["> [!CAUTION]", f"> Trajectory check failed: {len(failed)} of {total} cases drifted."]
     lines += ["", "| Case | Runs matching | Rule | Result |", "|---|---:|---|---|"]
     for v in sorted(result.verdicts, key=lambda v: (v.status == "pass", v.case)):
-        rule = "invariant" if v.violations else ("baseline test" if v.p_value is not None else "sequence")
+        rule = rule_kind(v)
         lines.append(f"| {v.case} | {v.repeats - v.deviations} of {v.repeats} | {rule} | {_result_word(v)} |")
     for v in failed:
         lines += ["", f"**{v.case}**: {v.reason}", ""]
@@ -110,3 +137,165 @@ def summary(result: SuiteResult) -> dict[str, Any]:
             for v in result.verdicts
         ],
     }
+
+
+# ---- the check record ---------------------------------------------------
+
+def _call(c: Call | None) -> dict[str, Any] | None:
+    if c is None:
+        return None
+    d: dict[str, Any] = {"tool": c.tool, "arguments": c.arguments}
+    if c.served is not None:
+        d["served"] = c.served
+    if c.status != "ok":
+        d["error"] = (c.error or {}).get("message", "error")
+    return d
+
+
+def _tools_in(violations: list[str]) -> tuple[set[str], set[str], set[str]]:
+    """Tools named by invariant messages: (must call, must not call, came too early)."""
+    must, must_not, early = set(), set(), set()
+    for v in violations:
+        if m := re.fullmatch(r"must call (\S+), but it was not called", v):
+            must.add(m.group(1))
+        elif m := re.fullmatch(r"must not call (\S+), but it was called", v):
+            must_not.add(m.group(1))
+        elif m := re.fullmatch(r"(\S+) must come before (\S+)", v):
+            early.add(m.group(2))
+    return must, must_not, early
+
+
+def divergence(rows: list[dict[str, Any]], mode: str, violations: list[str], first_divergence: int | None) -> int | None:
+    """The index of the row where a failing run left the approved route.
+
+    The first row that fails the run under its mode, or that an invariant names;
+    for a run that only changed the order, the approved step where the order first differs.
+    """
+    must, must_not, early = _tools_in(violations)
+    for k, r in enumerate(rows):
+        actual = (r["actual"] or {}).get("tool")
+        expected = (r["expected"] or {}).get("tool")
+        if r["status"] in FAILING[mode] or (r["status"] == "missing" and expected in must) or actual in must_not or actual in early:
+            return k
+    expected_rows = [k for k, r in enumerate(rows) if r["expected"] is not None]
+    if first_divergence is not None and expected_rows:
+        return expected_rows[min(first_divergence, len(expected_rows) - 1)]
+    return 0 if rows else None
+
+
+def step_of(rows: list[dict[str, Any]], k: int) -> int:
+    """The approved step number (from 1) a row sits at; an extra call counts as after the step before it."""
+    return sum(1 for r in rows[: k + 1] if r["expected"] is not None) or 1
+
+
+def runs_label(runs: list[int]) -> str:
+    """'run 3', 'runs 1–5', 'runs 2, 4 and 7', or '12 runs'."""
+    if len(runs) == 1:
+        return f"run {runs[0]}"
+    if runs == list(range(runs[0], runs[-1] + 1)):
+        return f"runs {runs[0]}–{runs[-1]}"
+    if len(runs) <= 4:
+        return "runs " + ", ".join(map(str, runs[:-1])) + f" and {runs[-1]}"
+    return f"{len(runs)} runs"
+
+
+def describe_divergence(who: str, rows: list[dict[str, Any]], k: int, violations: list[str]) -> str:
+    """A sentence for the point where `who` ('run 2', 'runs 1–5') left the approved route."""
+    who = who[:1].upper() + who[1:]
+    r = rows[k]
+    step = step_of(rows, k)
+    exp, act = r["expected"], r["actual"]
+    if r["status"] == "missing":
+        what = f"{exp['tool']} was skipped"
+    elif r["status"] == "extra":
+        before = sum(1 for x in rows[:k] if x["expected"] is not None)
+        where = f"after step {before}" if before else "before step 1"
+        forbidden = act["tool"] in _tools_in(violations)[1]
+        why = "which the rules forbid" if forbidden else "which the approved route does not have"
+        return f"{who} left the approved route {where}: called {act['tool']}, {why}."
+    elif r["status"] == "args_differ":
+        what = f"{act['tool']} was called with different arguments ({'; '.join(r['reasons'])})"
+    else:
+        what = f"{act['tool']} came out of order" if not violations else f"{act['tool']}: {'; '.join(violations)}"
+    return f"{who} left the approved route at step {step}: {what}."
+
+
+def _run_record(i: int, run: Any) -> dict[str, Any]:
+    c = run.comparison
+    rows = [{"status": r.status, "expected": _call(r.expected), "actual": _call(r.actual), "reasons": r.reasons} for r in c.rows]
+    matches = run.matches
+    at = None if matches else divergence(rows, c.mode, run.violations, c.first_divergence)
+    return {"run": i, "matches": matches, "summary": c.summary, "violations": run.violations, "diverged_at": at,
+            "misses": sum(1 for r in c.rows if r.actual is not None and r.actual.served == "miss"), "rows": rows}
+
+
+def _routes(runs: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[int, int]]:
+    """Runs that took the same route are drawn as one line: (routes, run number -> route number)."""
+    routes: list[dict[str, Any]] = []
+    seen: dict[str, int] = {}
+    of: dict[int, int] = {}
+    for r in runs:
+        key = json.dumps([r["rows"], r["violations"], r["matches"]], sort_keys=True, default=str)
+        if key not in seen:
+            seen[key] = len(routes) + 1
+            routes.append({"route": seen[key], "runs": [], **{k: r[k] for k in ("matches", "summary", "violations", "diverged_at", "misses", "rows")}})
+        routes[seen[key] - 1]["runs"].append(r["run"])
+        of[r["run"]] = seen[key]
+    for route in routes:
+        route["label"] = runs_label(route["runs"])
+    return routes, of
+
+
+def case_record(v: CaseVerdict) -> dict[str, Any]:
+    runs = [_run_record(i, r) for i, r in enumerate(v.runs, start=1)]
+    routes, of = _routes(runs)
+    approved = [row["expected"] for row in runs[0]["rows"] if row["expected"] is not None] if runs else []
+    first = next((r for r in routes if not r["matches"]), None)
+    where = None
+    if first is not None and first["diverged_at"] is not None:
+        k = first["diverged_at"]
+        where = {"run": first["runs"][0], "route": first["route"], "row": k, "step": step_of(first["rows"], k),
+                 "text": describe_divergence(first["label"], first["rows"], k, first["violations"])}
+    return {
+        "case": v.case, "status": v.status, "repeats": v.repeats, "deviations": v.deviations, "rule": rule_kind(v),
+        "mode": v.runs[0].comparison.mode if v.runs else None, "violations": v.violations, "p_value": v.p_value,
+        "baseline": v.baseline, "reason": v.reason, "cost_usd": v.cost_usd, "explain": _explain(v),
+        "approved": approved, "divergence": where,
+        "runs": [{"run": r["run"], "matches": r["matches"], "route": of[r["run"]]} for r in runs], "routes": routes,
+    }
+
+
+def check_record(result: SuiteResult, **meta: Any) -> dict[str, Any]:
+    """Everything the viewer needs to draw the check again. `meta` says what was checked: agent, model, folders, times."""
+    return {
+        "format": CHECK_FORMAT, "passed": result.passed, "alpha": result.alpha,
+        "counts": {"cases": len(result.verdicts), "failed": len(result.failed),
+                   "replays": sum(v.repeats for v in result.verdicts)},
+        **meta, "cases": [case_record(v) for v in result.verdicts],
+    }
+
+
+def write_report(result: SuiteResult, out: Path, *, rerecord: str, details_url: str | None = None, **meta: Any) -> str:
+    """Write comment.md, summary.json, check.json and report.html into `out`; returns the comment."""
+    from .viewer import render  # the viewer draws from the record built here
+
+    out.mkdir(parents=True, exist_ok=True)
+    meta.setdefault("finished_at", now_iso())
+    body = comment(result, rerecord=rerecord, details_url=details_url)
+    record = check_record(result, **meta)
+    (out / "comment.md").write_text(body, encoding="utf-8", newline="\n")
+    (out / "summary.json").write_text(json.dumps(summary(result), indent=2), encoding="utf-8")
+    (out / "check.json").write_text(json.dumps(record, indent=1, ensure_ascii=False), encoding="utf-8", newline="\n")
+    (out / "report.html").write_text(render(record), encoding="utf-8", newline="\n")
+    return body
+
+
+def load_check(out: Path) -> dict[str, Any] | None:
+    """The last check record in a report folder, or None if no check has written one."""
+    path = out / "check.json"
+    if not path.exists():
+        return None
+    record = json.loads(path.read_text(encoding="utf-8"))
+    if record.get("format") != CHECK_FORMAT:
+        raise ValueError(f"{path} is not a {CHECK_FORMAT} record")
+    return record
