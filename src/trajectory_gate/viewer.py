@@ -360,6 +360,12 @@ def meta_line(*items: str | None) -> str:
     return '<span class="sep" aria-hidden="true">·</span>'.join(f"<span>{esc(x)}</span>" for x in items if x)
 
 
+def replays_text(record: dict[str, Any]) -> str:
+    """'150 replays', or '80 replays (60 more not needed)' when escalation stopped early."""
+    saved = record.get("runs_saved") or 0
+    return f"{record['counts']['replays']} replays" + (f" ({saved} more not needed: stopped once each verdict was settled)" if saved else "")
+
+
 def model_text(record: dict[str, Any]) -> str:
     model = record.get("model") or {}
     if not model:
@@ -397,7 +403,7 @@ def render(record: Any, *, title: str = "Trajectory check") -> str:
             + "</details>"
         )
     sub = meta_line(when_text(record), record.get("agent_description") or record.get("agent"), model_text(record),
-                    f"{record['counts']['replays']} replays", f"alpha {record['alpha']}")
+                    replays_text(record), f"alpha {record['alpha']}")
     return (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
         f"<title>{esc(title)}: {esc(verdict_line(record))}</title>"

@@ -160,7 +160,8 @@ def comment(result: SuiteResult, *, rerecord: str = "uv run tg record --case <ca
     cost = [v.cost_usd for v in result.verdicts]
     runs = sum(v.repeats for v in result.verdicts)
     cost_text = f"${sum(cost):.2f}" if cost and all(c is not None for c in cost) else "cost not known"
-    lines += ["", f"<sub>{runs} replays across {total} cases · {cost_text} · alpha {result.alpha}</sub>"]
+    saved = f" · {result.saved} more not needed: stopped once the verdict could not change" if result.saved else ""
+    lines += ["", f"<sub>{runs} replays across {len(result.verdicts)} cases{saved} · {cost_text} · alpha {result.alpha}</sub>"]
     return "\n".join(lines) + "\n"
 
 
@@ -182,6 +183,7 @@ def summary(result: SuiteResult) -> dict[str, Any]:
         "passed": result.passed,
         "verdict": result.verdict,
         "alpha": result.alpha,
+        "runs_saved": result.saved,
         "cases": [
             {"case": v.case, "status": v.status, "repeats": v.repeats, "deviations": v.deviations, "violations": v.violations,
              "p_value": v.p_value, "p_pass": v.p_pass, "baseline": v.baseline, "reason": v.reason, "cost_usd": v.cost_usd,
@@ -323,7 +325,7 @@ def case_record(v: CaseVerdict) -> dict[str, Any]:
         where = {"run": first["runs"][0], "route": first["route"], "row": k, "step": step_of(first["rows"], k),
                  "text": describe_divergence(first["label"], first["rows"], k, first["violations"], conversation=len(v.inputs) > 1)}
     return {
-        "case": v.case, "status": v.status, "repeats": v.repeats, "deviations": v.deviations, "rule": rule_kind(v),
+        "case": v.case, "status": v.status, "repeats": v.repeats, "deviations": v.deviations, "rule": rule_kind(v), "saved": v.saved,
         "mode": v.runs[0].comparison.mode if v.runs else None, "violations": v.violations, "p_value": v.p_value,
         "p_pass": v.p_pass, "baseline": v.baseline, "baseline_measured": v.baseline_measured, "pass_when": v.pass_when,
         "quarantined": v.quarantined, "model": v.model, "model_mismatch": v.model_mismatch, "notes": v.notes, "reason": v.reason, "cost_usd": v.cost_usd, "explain": _explain(v),
@@ -335,7 +337,7 @@ def case_record(v: CaseVerdict) -> dict[str, Any]:
 def check_record(result: SuiteResult, **meta: Any) -> dict[str, Any]:
     """Everything the viewer needs to draw the check again. `meta` says what was checked: agent, model, folders, times."""
     return {
-        "format": CHECK_FORMAT, "passed": result.passed, "verdict": result.verdict, "alpha": result.alpha,
+        "format": CHECK_FORMAT, "passed": result.passed, "verdict": result.verdict, "alpha": result.alpha, "runs_saved": result.saved,
         "counts": {"cases": len(result.verdicts), "failed": len(result.failed), "inconclusive": len(result.inconclusive),
                    "replays": sum(v.repeats for v in result.verdicts)},
         **meta, "cases": [case_record(v) for v in result.verdicts],

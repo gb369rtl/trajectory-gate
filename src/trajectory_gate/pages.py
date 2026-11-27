@@ -25,6 +25,7 @@ from .viewer import (
     meta_line,
     model_text,
     notes_html,
+    replays_text,
     ordered,
     result_word,
     route_svg,
@@ -152,8 +153,8 @@ def run_panel(v: View) -> str:
     else:
         model = cfg.model.get("model") if cfg.model.get("stand_in") else f"{cfg.model.get('provider')}:{cfg.model.get('model')}"
         stand_in = ", the stand-in" if cfg.model.get("stand_in") else ""
-        text = (f"Replays each of the {n} recordings at least 5 times with {model}{stand_in}, "
-                f"tools answered from the recording, then writes the report to {cfg.report_dir}.")
+        text = (f"Replays each of the {n} recordings at least 5 times with {model}{stand_in} (up to 30 for a case that deviates from "
+                f"its baseline, stopping once its verdict is settled), tools answered from the recording, then writes the report to {cfg.report_dir}.")
     rail = "".join(f'<li class="{esc(c["status"])}" title="{esc(c["case"])}"></li>' for c in run["cases"])
     rail += "<li></li>" * max((run["total"] or 0) - len(run["cases"]), 0)
     return (
@@ -173,7 +174,7 @@ def overview(v: View) -> str:
     if record:
         title = f"Check {verdict_line(record)}"
         sub = meta_line(when_text(record), record.get("agent_description") or record.get("agent"), model_text(record),
-                        f"{record['counts']['replays']} replays", f"alpha {record['alpha']}")
+                        replays_text(record), f"alpha {record['alpha']}")
     elif not v.cases:
         title, sub = "No recordings yet", meta_line(f"cases folder {cfg.cases_dir}")
     else:

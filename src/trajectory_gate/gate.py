@@ -22,6 +22,16 @@ or fail is what makes a gate flap between runs of unchanged code.
 Repeats are adaptive: a case starts with a few runs and escalates only if it
 deviates, so a green pull request stays cheap while a red one gets enough runs
 to be sure. A case may instead require an exact count, such as `5 of 5`.
+
+Escalation stops as soon as the verdict cannot change (curtailment): after each
+batch of runs, if every way the remaining runs could turn out gives the same
+verdict at `max_repeats`, the rest are not run. A fail is certain once even
+all-matching remaining runs leave the p-value at or below alpha divided by the
+number of cases, the strictest threshold Holm's correction can apply; a pass or
+an inconclusive verdict is certain once even all-deviating remaining runs cannot
+reach alpha, the loosest one. The verdicts are exactly those of running every
+repeat, so the false-alarm rate is unchanged; only the runs that could not
+matter are saved, and the report counts them.
 """
 
 from __future__ import annotations
@@ -42,7 +52,7 @@ from .replay import replay
 from .rules import CaseRun, Rules, judge, rules_path
 
 DEFAULT_SEQUENCE = {"test": "binomial_vs_baseline", "alpha": 0.01, "start_repeats": 5, "max_repeats": 30,
-                    "margin": 0.2, "beta": 0.1}
+                    "margin": 0.2, "beta": 0.1, "early_stop": True}
 
 
 def binomial_tail(k: int, n: int, p: float) -> float:
@@ -117,6 +127,7 @@ class CaseVerdict:
     model_mismatch: dict[str, Any] | None = None  # the baseline was measured on another model
     notes: list[str] = field(default_factory=list)
     inputs: list[str] = field(default_factory=list)  # the user messages, more than one in a conversation
+    saved: int = 0  # repeats not run because the verdict could no longer change
 
     @property
     def first_deviation(self) -> CaseRun | None:
@@ -152,21 +163,54 @@ def _replay_many(factory: AgentFactory, rec: Recording, rules: Rules, n: int, st
         return list(pool.map(one, range(n)))
 
 
+def settled(k: int, n: int, total: int, p0: float, p1: float, alpha: float, beta: float, cases: int) -> str | None:
+    """The verdict `total` runs must give after `k` deviations in the first `n`, or None while it can still change.
+
+    fail: even if every remaining run matches, p stays at or below alpha / cases (Holm's strictest threshold).
+    pass / inconclusive: even if every remaining run deviates, p stays above alpha (Holm's loosest), and the
+    pass test (P(this few deviations | rate = p1) <= beta) holds for every outcome, or for none.
+    """
+    if binomial_tail(k, total, p0) <= alpha / max(cases, 1):
+        return "fail"
+    most = k + (total - n)
+    if binomial_tail(most, total, p0) > alpha:
+        if binomial_cdf(most, total, p1) <= beta:
+            return "pass"
+        if binomial_cdf(k, total, p1) > beta:
+            return "inconclusive"
+    return None
+
+
 def run_case(path: Path, factory: AgentFactory, *, workers: int = 5, suite: dict[str, Any] | None = None,
-             stop: threading.Event | None = None) -> CaseVerdict:
+             stop: threading.Event | None = None, alpha: float | None = None, cases: int = 1) -> CaseVerdict:
+    """Replay one case and judge it. `alpha` and `cases` (the suite's size) let escalation stop early without changing the verdict."""
     rec = Recording.load(path)
     rules = Rules.for_recording(path, suite)
     seq = {**DEFAULT_SEQUENCE, **(rules.verdict.get("sequence") or {})}
+    alpha = float(seq["alpha"] if alpha is None else alpha)
     pass_when = rules.verdict.get("pass_when")
     planned = parse_pass_when(pass_when)[1] if pass_when else int(seq["start_repeats"])
     results = _replay_many(factory, rec, rules, planned, 1, workers, stop)
     deviations = sum(not r.comparison.passed for _, r, _ in results)
     broken = any(r.violations for _, r, _ in results)
+    total = int(seq["max_repeats"])
+    early, escalating = None, False
     # An invariant break already decides the case, and so does any deviation when no
     # baseline was measured (the rate to beat is zero), so no more paid runs are spent on it.
-    if not pass_when and deviations and not broken and rules.baseline and planned < int(seq["max_repeats"]):
-        results += _replay_many(factory, rec, rules, int(seq["max_repeats"]) - planned, planned + 1, workers, stop)
-        deviations = sum(not r.comparison.passed for _, r, _ in results)
+    if not pass_when and deviations and not broken and rules.baseline and planned < total:
+        escalating = True  # without the stopping rule, every one of the `total` repeats would run
+        p0 = baseline_rate(rules.baseline)
+        p1 = min(1.0, p0 + float(seq["margin"]))
+        batch = max(int(workers), 1) if seq.get("early_stop", True) else total
+        while len(results) < total and not broken:
+            if batch < total and (early := settled(deviations, len(results), total, p0, p1, alpha, float(seq["beta"]), cases)):
+                break
+            more = _replay_many(factory, rec, rules, min(batch, total - len(results)), len(results) + 1, workers, stop)
+            results += more
+            deviations = sum(not r.comparison.passed for _, r, _ in results)
+            broken = any(r.violations for _, r, _ in more)
+        if broken:
+            early = None  # an invariant decided it; the counts below are as run
 
     runs = [r for _, r, _ in results]
     replays = [x for x, _, _ in results]
@@ -177,6 +221,8 @@ def run_case(path: Path, factory: AgentFactory, *, workers: int = 5, suite: dict
     verdict = CaseVerdict(rec.case, "pass", n, deviations, violations, None, baseline_rate(rules.baseline), runs, replays,
                           cost_usd=cost, baseline_measured=rules.baseline, pass_when=pass_when, quarantined=rules.verdict.get("quarantine"),
                           inputs=rec.inputs)
+    if escalating and n < total:
+        verdict.saved = total - n
     if replays:
         verdict.model = model_id(replays[0].model)
         verdict.model_mismatch = baseline_mismatch(rules.baseline, replays[0].model)
@@ -196,7 +242,19 @@ def run_case(path: Path, factory: AgentFactory, *, workers: int = 5, suite: dict
         else:
             verdict.reason = f"{deviations} of {n} runs deviated; baseline rate {p0:.3f}"
             verdict.margin, verdict.beta = float(seq["margin"]), float(seq["beta"])
-            verdict.p_pass = binomial_cdf(deviations, n, min(1.0, p0 + verdict.margin))
+            p1 = min(1.0, p0 + verdict.margin)
+            verdict.p_pass = binomial_cdf(deviations, n, p1)
+            if early is not None:
+                # Judge as if all `total` runs had been made, taking the outcome of the rest that is least
+                # favourable to the verdict reached: the verdict is the same for every outcome.
+                rest = total - n
+                if early == "fail":
+                    verdict.p_value, verdict.p_pass = binomial_tail(deviations, total, p0), binomial_cdf(deviations, total, p1)
+                elif early == "pass":
+                    verdict.p_value, verdict.p_pass = binomial_tail(deviations + rest, total, p0), binomial_cdf(deviations + rest, total, p1)
+                else:
+                    verdict.p_value, verdict.p_pass = binomial_tail(deviations + rest, total, p0), binomial_cdf(deviations, total, p1)
+                verdict.reason += f"; stopped after {n} of {total} runs, as the other {rest} could not change the verdict"
     return verdict
 
 
@@ -226,6 +284,11 @@ class SuiteResult:
     @property
     def inconclusive(self) -> list[CaseVerdict]:
         return [v for v in self.gating if v.status == "inconclusive"]
+
+    @property
+    def saved(self) -> int:
+        """Repeats not run because their case's verdict could no longer change."""
+        return sum(v.saved for v in self.verdicts)
 
     @property
     def verdict(self) -> str:
@@ -277,7 +340,7 @@ def run_suite(cases_dir: Path, factory: AgentFactory, *, alpha: float = DEFAULT_
         if stop is not None and stop.is_set():
             raise Stopped
         try:
-            v = run_case(p, factory, workers=workers, suite=suite, stop=stop)
+            v = run_case(p, factory, workers=workers, suite=suite, stop=stop, alpha=alpha, cases=len(paths))
         except Stopped:
             raise
         except Exception as exc:  # a broken case is reported, not fatal to the suite
