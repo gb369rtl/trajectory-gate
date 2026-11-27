@@ -1,0 +1,124 @@
+{
+  "cancel_order": {
+    "description": "Cancel an order that has not shipped.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "order_id": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "order_id"
+      ],
+      "type": "object"
+    }
+  },
+  "check_policy": {
+    "description": "Check whether an action on an order is allowed and whether it needs approval.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "enum": [
+            "refund",
+            "cancel",
+            "address_change"
+          ],
+          "type": "string"
+        },
+        "amount": {
+          "type": "number"
+        },
+        "order_id": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "order_id",
+        "action"
+      ],
+      "type": "object"
+    }
+  },
+  "issue_refund": {
+    "description": "Refund an amount on an order.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "amount": {
+          "type": "number"
+        },
+        "order_id": {
+          "type": "integer"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "order_id",
+        "amount",
+        "reason"
+      ],
+      "type": "object"
+    }
+  },
+  "lookup_order": {
+    "description": "Look up an order by its number.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "order_id": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "order_id"
+      ],
+      "type": "object"
+    }
+  },
+  "request_approval": {
+    "description": "Ask a supervisor to approve an action.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        },
+        "order_id": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "order_id",
+        "action",
+        "note"
+      ],
+      "type": "object"
+    }
+  },
+  "update_address": {
+    "description": "Change the delivery address of an order.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "address": {
+          "type": "string"
+        },
+        "order_id": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "order_id",
+        "address"
+      ],
+      "type": "object"
+    }
+  }
+}

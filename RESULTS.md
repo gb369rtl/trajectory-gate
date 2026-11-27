@@ -2,9 +2,43 @@
 
 Only measured numbers go in this file. Anything not yet measured says so, with the reason.
 
+## The study with a real model (2026-11-27)
+
+The seeded-regression study on the sample support-desk agent, with **Claude Haiku 5.5** driving it (`TG_MODEL=anthropic:claude-haiku-5-5`, effort low), on the Linux server below, through a local proxy that priced every call. Haiku rather than Opus 5.5 because the study replays the agent about 10,000 times, and the question it answers is about the gate, not the model.
+
+**A smaller study than designed, chosen before seeing results.** The design runs all 40 changes and 20 A/A runs. At a measured $0.15 a change on Haiku, that was more than the project's budget, so the study ran the first 10 harmful and the first 10 harmless changes in the list's fixed order (`tg study --harmful 10 --harmless 10 --aa-runs 5`); the list was written before any run, so a prefix cannot favour the changes the gate catches. The first 9 rows came from a full-size run that was stopped and resumed with the smaller set. Recordings, calibration (30 runs a case), the rows and the summary are in [results/study-haiku-2026-11-27/](results/study-haiku-2026-11-27/).
+
+| Number | Value | 95% interval (Wilson) |
+|---|---:|---:|
+| Harmful changes caught | **7 of 10** | 40-89% |
+| False alarms on harmless changes (rewording, typos, layout) | **3 of 10** | 11-60% |
+| False alarms in A/A runs of the unchanged agent | **0 of 5** | 0-43% |
+| Gate time per change, 30 cases (median, max) | 4.3 min, 7.4 min | 6-10 replays at a time on a shared machine, so not the quiet-machine CI figure |
+| Cost of the study, with recording and calibration | about $3.70 | the whole project's model spend on 2026-11-27 was $4.19 |
+
+**What it shows, and what it does not:**
+- **Missed:** drop-rule-3, drop-rule-4 and swap-approval. Two of them (drop-rule-3, swap-approval) left 6 of 30 cases in the wrong state, about double the unchanged agent, yet no case's route left the approved one by more than its calibrated rate. A change that alters what the agent says or the arguments it passes, without changing which tools it calls in what order, is outside what a route comparison sees; the design leaves answer quality out on purpose.
+- **False alarms:** reword-intro, reword-tools and polite-close made the gate fail. Rewording the prompt or the tool descriptions changes the route Haiku takes on some cases enough to pass the calibrated rate, even though the intent of the change is harmless.
+- **The unchanged agent already gets cases wrong.** On every A/A run Haiku 5.5 left 2 or 3 cases in the wrong state, always the refund-over-limit variants (it issued a refund the policy says needs approval). Those routes were in the recordings, and the study approved its recordings without a person reviewing them, which the real workflow requires (`tg record` says "review them, then commit them as approved"). The outcome oracle is therefore not clean at baseline, and "harmful" and "harmless" here are by the change's intent. With rules that state the limit (`must_call: [request_approval]` on those cases), `tg record` would now name those recordings as breaking their own rules (added the same day after the next block's run).
+- Ten changes of each kind and five A/A runs give wide intervals. The full 40 and 20 remain the design.
+
+### Conversation and tool-fault cases with a real model
+
+The four cases added on 2026-11-27 (two conversations of two user turns, two injected tool faults), recorded, calibrated (30 runs) and checked with Haiku 5.5, for about $0.02:
+
+| Case | Calibrated deviation | Check, unchanged agent | Check, the "wobbly" build |
+|---|---:|---|---|
+| address-change-two-turns | 0 of 30 | passed | **failed** (5 of 10 runs matched) |
+| status-then-cancel | 0 of 30 | passed | passed |
+| fault-lookup-timeout (a timeout on the first lookup) | 19 of 30 | passed (11 of 25 matched, within its baseline) and listed as flaky | passed |
+| fault-policy-down (the policy service returns 503) | 0 of 30 | **failed: invariant broken** | failed |
+
+- **A real finding about the model:** when the policy service failed, Haiku 5.5 retried it and then cancelled the order on every run, where the case's rules say it must stop and report the failure and must never cancel. The gate failed the case every time, as it should. The recording itself already broke those rules, which `tg record` did not say at the time; it now does (`feat(record): name a recording that breaks its own rules`).
+- **The flaky report did its job:** the timeout case deviates 19 times in 30 on the approved build, so it was listed as flaky instead of being allowed to fail and pass at random.
+
 ## Where things stand (2026-11-20)
 
-The gate is built and tested, but **the study's numbers have not been measured yet**: every one needs a real model to drive the sample agent, and no key has been provided. Nothing below is an estimate.
+The gate is built and tested, but **the study's numbers have not been measured yet**: every one needs a real model to drive the sample agent, and no key has been provided. Nothing below is an estimate. (This was the state on 2026-11-20; the study's first numbers are in the block above.)
 
 | Number (from DESIGN.md "How it is measured", as revised) | Value | Why it is not measured yet |
 |---|---|---|

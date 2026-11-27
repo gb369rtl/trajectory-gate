@@ -1,0 +1,57 @@
+{
+  "catch_rate": {
+    "caught": 7,
+    "of": 10,
+    "ci95": [
+      0.3967781453459709,
+      0.892208733443606
+    ],
+    "harmful_by_intent_but_no_wrong_outcome": [],
+    "missed": [
+      "drop-rule-3",
+      "drop-rule-4",
+      "swap-approval"
+    ]
+  },
+  "mechanical_caught": {
+    "caught": 0,
+    "of": 0
+  },
+  "false_alarm_rate_harmless": {
+    "alarms": 3,
+    "of": 10,
+    "ci95": [
+      0.10779126655639398,
+      0.6032218546540291
+    ],
+    "which": [
+      "reword-intro",
+      "reword-tools",
+      "polite-close"
+    ],
+    "harmless_by_intent_but_wrong_outcome": [
+      "reword-intro",
+      "reword-tools",
+      "reword-reply",
+      "contraction",
+      "typo-1",
+      "typo-2",
+      "bullets",
+      "blank-lines",
+      "heading-case",
+      "polite-close"
+    ]
+  },
+  "false_alarm_rate_aa": {
+    "alarms": 0,
+    "of": 5,
+    "ci95": [
+      0.0,
+      0.43448246865939283
+    ]
+  },
+  "gate_minutes": {
+    "median": 4.34,
+    "max": 7.42
+  }
+}

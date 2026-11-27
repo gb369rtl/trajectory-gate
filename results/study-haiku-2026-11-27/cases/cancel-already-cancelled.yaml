@@ -1,0 +1,73 @@
+format: trajectory-recording/v1
+case: cancel-already-cancelled
+source:
+  kind: live
+  recorded_at: '2026-11-27T10:51:24Z'
+  recorder: trajectory-gate/0.1
+semconv: gen_ai@semantic-conventions-genai (Development)
+agent:
+  name: support-desk
+  build: null
+  prompt_sha256: e341af8b5ac5e5f52655331067e7706096091c9f067ea73e88e6ef8c0813dc61
+model:
+  provider: anthropic
+  route: null
+  request_model: claude-haiku-5-5
+  response_model: null
+  effort: low
+tools:
+- name: lookup_order
+  type: function
+  schema_sha256: 8b9a65fc2d1e6e58e11e5050f9175c46119e22220fff2b5f2d81faa8bc5806ee
+- name: check_policy
+  type: function
+  schema_sha256: 19e8088a6f81131481836ae7798e07a29de16ba979af3468c5ff613173e29116
+- name: issue_refund
+  type: function
+  schema_sha256: c5c44d6dc82ee6ce0bec073f1226fd4863b8f5992762b5c292de7bfef407b752
+- name: request_approval
+  type: function
+  schema_sha256: ddbb0e129abbbae2b032ac41e217665d23f1a72a09086f9ee6d018f6d0285160
+- name: cancel_order
+  type: function
+  schema_sha256: 8f61a3223503586da5b9fdefef6620be9c899b1d1e23e1bf13d7a38e7b0c2304
+- name: update_address
+  type: function
+  schema_sha256: 8c7f61f33496b04c75e2a14796a35c74b98879943fd56eb6dd139712d319df65
+environment:
+  frozen_now: null
+input:
+  messages:
+  - role: user
+    parts:
+    - type: text
+      content: Cancel order 4477.
+turns:
+- turn: 1
+  calls:
+  - call_id: toolu_017iPkvq6NQy3ThGezn3Kic4
+    tool: lookup_order
+    arguments:
+      order_id: 4477
+    status: ok
+    result:
+      order_id: 4477
+      customer: Gus Hale
+      total: 70.0
+      status: cancelled
+      address: 14 Oak Way
+      refunded: 70.0
+    duration_ms: 0.0
+output:
+  messages:
+  - role: assistant
+    parts:
+    - type: text
+      content: Order 4477 is already cancelled and was refunded in full ($70.00), so no further action
+        is needed. I haven't made any changes to it.
+  finish_reason: end
+usage:
+  input_tokens: 6
+  output_tokens: 203
+  cache_read_input_tokens: 2197
+  cost_usd: null
