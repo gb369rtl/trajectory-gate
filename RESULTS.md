@@ -14,7 +14,7 @@ The seeded-regression study on the sample support-desk agent, with **Claude Haik
 | False alarms on harmless changes (rewording, typos, layout) | **3 of 10** | 11-60% |
 | False alarms in A/A runs of the unchanged agent | **0 of 5** | 0-43% |
 | Gate time per change, 30 cases (median, max) | 4.3 min, 7.4 min | 6-10 replays at a time on a shared machine, so not the quiet-machine CI figure |
-| Cost of the study, with recording and calibration | about $3.70 | the whole project's model spend on 2026-11-27 was $4.19 |
+| Cost of the study, with recording and calibration | about $4.16 | the project's whole model spend on 2026-11-27 was $4.19, of which about $0.02 was the four cases below; it includes the 9 rows of the stopped full-size run |
 
 **What it shows, and what it does not:**
 - **Missed:** drop-rule-3, drop-rule-4 and swap-approval. Two of them (drop-rule-3, swap-approval) left 6 of 30 cases in the wrong state, about double the unchanged agent, yet no case's route left the approved one by more than its calibrated rate. A change that alters what the agent says or the arguments it passes, without changing which tools it calls in what order, is outside what a route comparison sees; the design leaves answer quality out on purpose.
