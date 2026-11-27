@@ -1,0 +1,6 @@
+rules: trajectory-rules/v1
+compare: superset
+baseline:
+  runs: 30
+  deviations: 29
+  measured_on: unknown
