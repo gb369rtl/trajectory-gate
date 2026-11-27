@@ -86,16 +86,26 @@ def cmd_record(args: argparse.Namespace) -> int:
     cases_dir = Path(args.cases)
     cases_dir.mkdir(parents=True, exist_ok=True)
     chosen = [(c, i) for c, i in target.cases() if not args.case or c in args.case]
+    broken: list[tuple[str, list[str]]] = []
     for case, text in chosen:
         try:  # faults the case's own rules file declares are injected while recording too
-            faults = Rules.for_recording(cases_dir / f"{case}.yaml").faults
+            rules = Rules.for_recording(cases_dir / f"{case}.yaml")
         except RulesError as exc:
             raise Unready(f"{case}: {exc}") from None
-        rec = record_case(target.agent(), case, text, target.live_tools(), faults=faults)
+        rec = record_case(target.agent(), case, text, target.live_tools(), faults=rules.faults)
         rec.save(cases_dir / f"{case}.yaml")
         print(f"{case:<32} {route_line(rec) or '(no tool calls)'}")
+        # A recording that breaks its own case's rules is not a route to approve: every check would fail on it.
+        if found := rules.violations(rec):
+            broken.append((case, found))
     write_lock(cases_dir, target.agent().tool_specs)
     print(f"{len(chosen)} case(s) recorded in {cases_dir}; review them, then commit them as approved")
+    if broken:
+        print(f"\n{len(broken)} recording(s) break their own rules, so they are not routes to approve. Fix the agent "
+              "(or the rules, if they are wrong) and record again:")
+        for case, found in broken:
+            print(f"  {case}: " + "; ".join(found))
+        return 1
     return 0
 
 
