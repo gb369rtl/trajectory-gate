@@ -320,7 +320,7 @@ def _steps(rec: Any, rules: Rules | None, *, user_turn: int | None = None, start
             if call.served == "fault":
                 outcome += "<p class='fault-note'>A fault the case's rules inject at this call, on every replay too.</p>"
             items.append(f'<li id="step-{n}"><span class="n">{n}</span><div><p class="tool"><span class="mono">{esc(call.tool)}</span>'
-                         f'<span class="turn">turn {turn.turn}</span></p><ul class="args">{"".join(fields) or "<li>no arguments</li>"}</ul>{outcome}</div></li>')
+                         f'<span class="turn">{"model turn" if user_turn is not None else "turn"} {turn.turn}</span></p><ul class="args">{"".join(fields) or "<li>no arguments</li>"}</ul>{outcome}</div></li>')
     if items:
         return f"<ol class='steps' start='{start + 1}'>{''.join(items)}</ol>"
     return "<p>No tool calls in this turn.</p>" if user_turn is not None else "<p>The approved run made no tool calls.</p>"

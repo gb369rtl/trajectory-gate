@@ -118,9 +118,13 @@ For your own agent, build an image `FROM trajectory-gate:dev` and add its depend
 
 ## Reading a verdict
 
+![A check of the wobbly build: one case failed, two inconclusive with the reason each could not be decided, one passed; the route diagrams show a conversation's user turns and injected faults](docs/verdicts.png)
+
 - **The PR comment and job summary**: one line (passed, or how many cases drifted), a table of cases (runs matching, which rule decided, result), and for each failed case the approved route above the runs that drifted, with a skipped step as a dotted gap, an extra call marked `+` and changed arguments marked `*`; then the command that re-records the case if the change is intended.
 - **The report and `tg serve`**: each case is a line diagram. The approved route is the top line; below it is one line per distinct route the runs took, labelled with its runs ("runs 1–5"). A filled station is a call made as approved, a hollow station with a broken line is a skipped step, a station on a spur below the line is an extra call, a yellow station cased in black is a call with different arguments, and a yellow signal stands over the station where a run first left the route. Hovering or focusing a station highlights the same step on every line.
 - **Three verdicts.** ■ passed, □ failed, and ◧ inconclusive: the case deviated more than its baseline, but too little to call a regression with the runs allowed (for a case calibrated at 0 deviations in 30, that is 4 deviations in 30 runs on its own, or 4 to 5 when Holm's correction spreads alpha over 30 cases). An inconclusive case does not fail the check; the check as a whole is inconclusive (exit code 3) when nothing failed and at least one case was undecided, and the comment says which cases and what would decide them: more runs, looser rules for that case, or a new baseline. `verdict: {sequence: {margin: 0.2, beta: 0.1}}` in a rules file sets the rise a pass must rule out and how sure it must be; `early_stop: false` there runs every repeat.
+<img src="docs/flaky.png" alt="The flaky-case page: four cases whose verdicts changed over the last three checks, each with its baseline, its recent verdicts and the runs that deviated" width="760">
+
 - **Flaky cases.** A case is listed when its verdict changed over the last five checks of the same agent and model, or when its own baseline is high (10% or more of the approved build's runs deviate), with its baseline, its recent verdicts (■ □ ◧, oldest first) and how many of its recent runs deviated. Cases with no baseline are listed apart, because any deviation fails them. The list is folded into the PR comment, is a section of the report, a page of `tg serve` (`/flaky`) and `tg flaky` on the command line. To take a case out of the gate on purpose, add `verdict: {quarantine: "why"}` to its rules file: it still runs and is reported, marked quarantined, but does not decide the check.
 - **A failing case** opens at that point: a sentence such as "Runs 1–5 left the approved route at step 2: check_policy was skipped.", the approved and replayed call as `−` and `+` lines, then the recording with each argument marked ■ must match exactly, □ may vary within its rule, or – ignored, and the rules in effect.
 
@@ -164,6 +168,8 @@ One rules file can apply to every case: `tg check --rules trajectory-rules.yaml`
 
 ## A conversation
 
+<img src="docs/conversation.png" alt="A two-turn conversation case: the route diagram has a dashed rule where the user spoke again, labelled user 1 and user 2, and the divergence sentence names the user turn" width="760">
+
 A case can hold several user messages instead of one. They are replayed in order, each after the conversation so far, so an agent that asks a question and acts on the answer can be gated:
 
 ```yaml
@@ -179,6 +185,8 @@ The recording keeps every user message (`input.user_turns: 2`), tags each model 
 [examples/cases-extra](examples/cases-extra) holds two conversations of the sample agent (`trajectory_gate.sample.more` records them). For your own agent, `run()` takes `history=` (the messages so far) and returns them as `.messages`, as `ToolAgent` does; a case with one user message calls plain `run(input, tools)`.
 
 ## Tool faults
+
+<img src="docs/fault.png" alt="A fault case: the first lookup_order is a hollow station crossed out, labelled timeout, followed by the retry; the rules list the fault and what the agent must do" width="760">
 
 Recorded tool results never fail, so a replay alone never tests what the agent does when a tool times out, errors or is rate-limited. A case's own rules file can declare faults, and what the agent must then do:
 
