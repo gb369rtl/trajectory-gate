@@ -316,6 +316,8 @@ def _steps(rec: Any, rules: Rules | None, *, user_turn: int | None = None, start
                               f'<span class="f">{esc(path)}</span> <span class="v">{esc(json.dumps(value, ensure_ascii=False))}</span></li>')
             outcome = (f"<details><summary>result</summary><pre class='json'>{esc(args_text(call.result) if isinstance(call.result, dict) else str(call.result))}</pre></details>"
                        if call.status == "ok" else f"<p class='error'>error: {esc((call.error or {}).get('message', ''))}</p>")
+            if call.served == "fault":
+                outcome += "<p class='fault-note'>A fault the case's rules inject at this call, on every replay too.</p>"
             items.append(f'<li id="step-{n}"><span class="n">{n}</span><div><p class="tool"><span class="mono">{esc(call.tool)}</span>'
                          f'<span class="turn">turn {turn.turn}</span></p><ul class="args">{"".join(fields) or "<li>no arguments</li>"}</ul>{outcome}</div></li>')
     if items:
@@ -353,6 +355,8 @@ def _rules_dl(v: View, case: str, rules: Rules | None, rules_error: str | None) 
         rows.append(("Order", "; ".join(f"<span class='mono'>{esc(a)}</span> before <span class='mono'>{esc(b)}</span>" for a, b in rules.order)))
     if rules.arguments:
         rows.append(("Arguments", "<br>".join(f"<span class='mono'>{esc(k)}</span>: {esc(r if isinstance(r, str) else args_text(r))}" for k, r in rules.arguments.items())))
+    if rules.faults:
+        rows.append(("Faults", "<br>".join(esc(f.describe()) for f in rules.faults)))
     if rules.verdict:
         rows.append(("Verdict", esc(args_text(rules.verdict))))
     b = rules.baseline

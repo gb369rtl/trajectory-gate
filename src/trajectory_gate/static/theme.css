@@ -81,6 +81,9 @@ svg .station.extra{stroke:var(--ink-2)}
 svg .aspect{fill:var(--signal);stroke:var(--ink);stroke-width:2}
 svg .post{stroke:var(--ink);stroke-width:2}
 svg .ring{fill:none;stroke:none}
+svg .station.fault{fill:var(--ground);stroke:var(--caution)}
+svg .fault-mark{stroke:var(--caution);stroke-width:2}
+svg .fault-label{font-family:var(--sans);font-size:12px;fill:var(--caution);font-weight:600}
 svg .user-turn{stroke:var(--rule);stroke-width:2;stroke-dasharray:2 4}
 svg .user-label{font-family:var(--sans);font-size:12px;fill:var(--ink-2)}
 svg g.step{outline:none;cursor:default}

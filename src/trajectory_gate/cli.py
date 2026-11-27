@@ -33,7 +33,7 @@ from .otel_import import NotReplayable, read_otlp, to_recording
 from .preflight import affected_cases, diff, load_lock, write_lock
 from .recording import now_iso
 from .report import write_report
-from .rules import RulesError, load_suite
+from .rules import Rules, RulesError, load_suite
 from .scaffold import ACTION_REF, init
 from .targets import DEFAULT_AGENT, TargetError, build, check_meta, load, missing_key
 
@@ -87,7 +87,11 @@ def cmd_record(args: argparse.Namespace) -> int:
     cases_dir.mkdir(parents=True, exist_ok=True)
     chosen = [(c, i) for c, i in target.cases() if not args.case or c in args.case]
     for case, text in chosen:
-        rec = record_case(target.agent(), case, text, target.live_tools())
+        try:  # faults the case's own rules file declares are injected while recording too
+            faults = Rules.for_recording(cases_dir / f"{case}.yaml").faults
+        except RulesError as exc:
+            raise Unready(f"{case}: {exc}") from None
+        rec = record_case(target.agent(), case, text, target.live_tools(), faults=faults)
         rec.save(cases_dir / f"{case}.yaml")
         print(f"{case:<32} {route_line(rec) or '(no tool calls)'}")
     write_lock(cases_dir, target.agent().tool_specs)

@@ -203,6 +203,8 @@ def _call(c: Call | None) -> dict[str, Any] | None:
         d["served"] = c.served
     if c.status != "ok":
         d["error"] = (c.error or {}).get("message", "error")
+        if c.served == "fault":
+            d["error_type"] = (c.error or {}).get("type")
     return d
 
 
@@ -210,7 +212,11 @@ def _tools_in(violations: list[str]) -> tuple[set[str], set[str], set[str]]:
     """Tools named by invariant messages: (must call, must not call, came too early)."""
     must, must_not, early = set(), set(), set()
     for v in violations:
-        if m := re.fullmatch(r"must call (\S+), but it was not called", v):
+        if m := re.search(r"the agent must stop and report it, but it called (\S+)$", v):
+            must_not.add(m.group(1))
+        elif m := re.search(r"the agent must (?:retry|hand off with) (\S+), but it did not$", v):
+            must.add(m.group(1))
+        elif m := re.fullmatch(r"must call (\S+), but it was not called", v):
             must.add(m.group(1))
         elif m := re.fullmatch(r"must not call (\S+), but it was called", v):
             must_not.add(m.group(1))

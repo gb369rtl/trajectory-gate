@@ -21,6 +21,10 @@ joined, argument and verdict rules are merged field by field with the case's
 winning, and `compare` is the case's if it sets one. The baseline belongs to
 one case, so a suite file may not carry one.
 
+A case's own file can also declare tool faults to inject (`faults:`, see
+faults.py) with what the agent must do after each; like the baseline, faults
+belong to one case.
+
 Unknown keys and unknown rule kinds are errors, never silently ignored.
 """
 
@@ -36,10 +40,13 @@ from typing import Any
 import yaml
 
 from .compare import MODES, ArgMatcher, Comparison, compare
+from .faults import Fault, FaultError
+from .faults import parse as parse_faults
+from .faults import violations as fault_violations
 from .recording import Call, Recording
 
 FORMAT = "trajectory-rules/v1"
-KEYS = {"rules", "compare", "order", "must_call", "must_not_call", "arguments", "verdict", "baseline"}
+KEYS = {"rules", "compare", "order", "must_call", "must_not_call", "arguments", "verdict", "baseline", "faults"}
 SIMPLE_RULES = {"exact", "ignore", "unordered_list"}
 MAPPING_RULES = {"regex", "type", "approx", "ref"}
 TYPES = {"int", "number", "string", "bool", "datetime", "list", "object"}
@@ -59,6 +66,8 @@ class Rules:
     arguments: dict[str, Any] = field(default_factory=dict)
     verdict: dict[str, Any] = field(default_factory=dict)
     baseline: dict[str, Any] | None = None
+    faults: list[Fault] = field(default_factory=list)
+    faults_raw: list[dict[str, Any]] = field(default_factory=list, repr=False)
 
     @classmethod
     def from_dict(cls, d: dict[str, Any] | None) -> Rules:
@@ -79,8 +88,12 @@ class Rules:
         order = [tuple(pair) for pair in d.get("order") or []]
         if any(len(p) != 2 for p in order):
             raise RulesError("each order entry is [before, after]")
+        try:
+            faults = parse_faults(d.get("faults"))
+        except FaultError as exc:
+            raise RulesError(str(exc)) from None
         return cls(mode, order, list(d.get("must_call") or []), list(d.get("must_not_call") or []),
-                   dict(d.get("arguments") or {}), dict(d.get("verdict") or {}), d.get("baseline"))
+                   dict(d.get("arguments") or {}), dict(d.get("verdict") or {}), d.get("baseline"), faults, list(d.get("faults") or []))
 
     @classmethod
     def load(cls, path: Path) -> Rules:
@@ -108,6 +121,8 @@ class Rules:
             d["arguments"] = self.arguments
         if self.verdict:
             d["verdict"] = self.verdict
+        if self.faults_raw:
+            d["faults"] = self.faults_raw
         if self.baseline is not None:
             d["baseline"] = self.baseline
         return d
@@ -155,7 +170,7 @@ class Rules:
                 first_after = tools.index(after)
                 if before not in tools[:first_after]:
                     found.append(f"{before} must come before {after}")
-        return found
+        return found + fault_violations(self.faults, run)
 
 
 def rules_path(recording_path: Path) -> Path:
@@ -182,6 +197,8 @@ def load_suite(path: Path) -> dict[str, Any]:
         raise RulesError(f"{path.name}: {exc}") from None
     if "baseline" in data:
         raise RulesError(f"{path.name}: a baseline belongs to one case; tg calibrate writes it into cases/<case>.rules.yaml")
+    if "faults" in data:
+        raise RulesError(f"{path.name}: faults belong to one case; declare them in cases/<case>.rules.yaml")
     if "quarantine" in (data.get("verdict") or {}):
         raise RulesError(f"{path.name}: a quarantine belongs to one case; put it in cases/<case>.rules.yaml")
     return data

@@ -15,3 +15,11 @@ cases:
       - "Where is order 4476?"
       - "Please cancel it then."
     expect: {cancelled: [4476]}
+  - case: fault-lookup-timeout
+    input: "Refund order 4472, it arrived broken."
+    # faults in examples/cases-extra/fault-lookup-timeout.rules.yaml: the first lookup times out
+    expect: {refunds: {4472: 45}}
+  - case: fault-policy-down
+    input: "Cancel order 4473, I ordered it by mistake."
+    # faults in examples/cases-extra/fault-policy-down.rules.yaml: the policy service is down
+    expect: {}

@@ -145,7 +145,7 @@ def _replay_many(factory: AgentFactory, rec: Recording, rules: Rules, n: int, st
     def one(i: int):
         if stop is not None and stop.is_set():
             raise Stopped
-        replayed, run, _ = replay(factory(), rec, ignored=ignored, repeat=start + i)
+        replayed, run, _ = replay(factory(), rec, ignored=ignored, repeat=start + i, faults=rules.faults)
         return replayed, judge(rec, replayed, rules), run.usage.cost_usd
 
     with ThreadPoolExecutor(max_workers=workers) as pool:

@@ -116,12 +116,29 @@ def _layout(rows: list[dict[str, Any]]) -> list[tuple[int, str, float, dict[str,
     return out
 
 
-def _station(x: float, y: float, cls: str, label: str, title: str, *, step: int | None = None, ident: str | None = None) -> str:
+FAULT_WORD = {"Timeout": "timeout", "RateLimit": "rate limit", "ToolError": "error"}
+
+
+def _fault(call: dict[str, Any] | None) -> str | None:
+    """'timeout', 'rate limit' or 'error' when the case's rules injected a fault at this call."""
+    if not call or call.get("served") != "fault":
+        return None
+    return FAULT_WORD.get(call.get("error_type") or "", "fault")
+
+
+def _station(x: float, y: float, cls: str, label: str, title: str, *, step: int | None = None, ident: str | None = None,
+             fault: str | None = None) -> str:
     attrs = f' data-step="{step}"' if step is not None else ""
     attrs += f' id="{esc(ident)}"' if ident else ""
+    mark = ""
+    if fault:  # a fault the case injected: a hollow station crossed out, with what failed under it
+        cls = "fault"
+        title += f" (a {fault} injected by the case's rules)"
+        mark = (f'<path class="fault-mark" d="M{x - 5} {y - 5} L{x + 5} {y + 5} M{x + 5} {y - 5} L{x - 5} {y + 5}"/>'
+                f'<text class="fault-label" x="{x}" y="{y + (40 if label else 26)}" text-anchor="middle">{esc(fault)}</text>')
     return (f'<g class="step" tabindex="0"{attrs}><title>{esc(title)}</title>'
             f'<circle class="ring" cx="{x}" cy="{y}" r="15"/>'
-            f'<circle class="station {cls}" cx="{x}" cy="{y}" r="9"/>'
+            f'<circle class="station {cls}" cx="{x}" cy="{y}" r="9"/>{mark}'
             f'<text x="{x}" y="{y + 26}" text-anchor="middle">{esc(label[:18])}</text></g>')
 
 
@@ -154,7 +171,8 @@ def route_svg(case: dict[str, Any], *, ids: bool = True, only: int | None = None
     if stations:
         parts.append(f'<line class="line" x1="{X0}" y1="{y}" x2="{X0 + (len(stations) - 1) * COL}" y2="{y}"/>')
     for k, s in enumerate(stations):
-        parts.append(_station(X0 + k * COL, y, "hit", s["tool"], f"step {k + 1}{_in_turn(s, talk)}: {s['tool']} {args_text(s['arguments'])}", step=k))
+        parts.append(_station(X0 + k * COL, y, "hit", s["tool"], f"step {k + 1}{_in_turn(s, talk)}: {s['tool']} {args_text(s['arguments'])}", step=k,
+                              fault=_fault(s)))
     first = (case.get("divergence") or {}).get("route")
     for i, route in enumerate(routes, start=1):
         y = TOP + i * ROW
@@ -185,7 +203,8 @@ def route_svg(case: dict[str, Any], *, ids: bool = True, only: int | None = None
             elif kind == "args_differ":
                 parts.append(_station(x, y, "drift", act["tool"], f"{who}, step {step + 1}: " + "; ".join(r["reasons"]), step=step, ident=ident))
             else:
-                parts.append(_station(x, y, "hit", "", f"{who}, step {step + 1}: {act['tool']} {args_text(act['arguments'])}", step=step, ident=ident))
+                parts.append(_station(x, y, "hit", "", f"{who}, step {step + 1}: {act['tool']} {args_text(act['arguments'])}", step=step, ident=ident,
+                                      fault=_fault(act)))
             step += 1
     parts.append("</svg>")
     labels.append("</svg>")
@@ -223,12 +242,17 @@ LEGEND = (
     f'<li>{_glyph("<rect x=\"4\" y=\"1\" width=\"12\" height=\"16\" fill=\"#FFC400\" stroke=\"#0E1012\" stroke-width=\"2\"/>")}where a run first left the route</li>'
     "</ul>"
 )
+FAULT_GLYPH = ('<circle cx="10" cy="10" r="7" fill="#fff" stroke="#8A4B00" stroke-width="3"/>'
+               '<path d="M6 6 L14 14 M14 6 L6 14" stroke="#8A4B00" stroke-width="2"/>')
+FAULT_ITEM = f"<li>{_glyph(FAULT_GLYPH)}a fault the case injects (timeout, rate limit, error)</li>"
 TALK_ITEM = f'<li>{_glyph("<line x1=\"10\" y1=\"1\" x2=\"10\" y2=\"19\" stroke=\"#8A9097\" stroke-width=\"2\" stroke-dasharray=\"2 3\"/>")}where the user spoke again</li>'
 
 
 def legend(cases: list[dict[str, Any]]) -> str:
     """The legend, with an entry for each kind of mark these cases actually use."""
     extra = TALK_ITEM if any(len(c.get("inputs") or []) > 1 for c in cases) else ""
+    if any(_fault(s) for c in cases for s in c.get("approved") or []):
+        extra += FAULT_ITEM
     return LEGEND.replace("</ul>", extra + "</ul>") if extra else LEGEND
 
 
@@ -244,6 +268,8 @@ def diff_lines(case: dict[str, Any]) -> str:
     plus = f"+ {act['tool']} {args_text(act['arguments'])}" if act else "+ (not called)"
     if act and act.get("served") == "miss":
         plus += "   [not in the recording: the replay answered with an error]"
+    if act and _fault(act):
+        plus += f"   [a {_fault(act)} the case's rules inject here]"
     return f'<pre class="diff"><span class="del">{esc(minus)}</span>\n{esc(plus)}</pre>'
 
 

@@ -1,0 +1,9 @@
+rules: trajectory-rules/v1
+# The order system times out on the first lookup. A transient failure should be
+# retried, once, and the refund then handled as usual.
+faults:
+  - tool: lookup_order
+    call: 1
+    fault: timeout
+    then: retry
+order: [[check_policy, issue_refund]]

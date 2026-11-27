@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from .llm import LLM, ToolResult, ToolResultsMessage, ToolSpec, Usage, UserMessage
+from .faults import Fault, FaultPlan
 from .recording import Call, Recording, Turn, as_plain, now_iso, sha256_json, tool_entry
 
 
@@ -57,10 +58,11 @@ class LiveTools:
 class Recorder:
     """Wraps a ToolHost and writes down every call, grouped by model turn."""
 
-    def __init__(self, inner: ToolHost):
+    def __init__(self, inner: ToolHost, faults: list[Fault] | None = None):
         self.inner = inner
         self.turns: list[Turn] = []
         self.user_turn = 1
+        self.plan = FaultPlan(faults)
 
     def begin_user_turn(self, n: int) -> None:
         self.user_turn = n
@@ -72,6 +74,10 @@ class Recorder:
     def call(self, call_id: str, tool: str, arguments: dict[str, Any]) -> tuple[bool, Any]:
         if not self.turns:
             self.begin_turn()
+        if (fault := self.plan.hit(tool)) is not None:  # declared in the case's rules: the live tool is not called
+            self.turns[-1].calls.append(Call(call_id, tool, as_plain(arguments), "error", None, fault.error, 0.0,
+                                             served="fault", user_turn=self.user_turn))
+            return False, fault.message
         t0 = time.perf_counter()
         ok, value = self.inner.call(call_id, tool, arguments)
         ms = (time.perf_counter() - t0) * 1000
@@ -181,13 +187,15 @@ def play(agent: Any, inputs: list[str], tools: ToolHost) -> AgentRun:
                     last.messages, [r.output_text for r in runs])
 
 
-def record_case(agent: ToolAgent, case: str, input_text: str | list[str], live: ToolHost, *, frozen_now: str | None = None) -> Recording:
+def record_case(agent: ToolAgent, case: str, input_text: str | list[str], live: ToolHost, *, frozen_now: str | None = None,
+                faults: list[Fault] | None = None) -> Recording:
     """Run the agent once with live tools and return the recording of what it did.
 
-    `input_text` is one user message, or a list of them for a conversation.
+    `input_text` is one user message, or a list of them for a conversation. `faults`
+    (from the case's rules) are served instead of the live result at their calls.
     """
     inputs = [input_text] if isinstance(input_text, str) else list(input_text)
-    recorder = Recorder(live)
+    recorder = Recorder(live, faults)
     run = play(agent, inputs, recorder)
     meta, model, tools = agent.describe()
     model = {**model, "response_model": getattr(run, "response_model", None)}
