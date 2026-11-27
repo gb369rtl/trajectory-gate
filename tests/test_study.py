@@ -54,3 +54,12 @@ def test_the_study_counts_catches_and_false_alarms(tmp_path):
     # Resuming does not rerun anything.
     again = run_study(cases, stand_in, tmp_path / "study", mutations=STUDY, aa_runs=3, log=lambda s: (_ for _ in ()).throw(AssertionError(s)))
     assert again == result
+
+
+def test_a_smaller_study_takes_a_prefix_of_the_fixed_list():
+    from trajectory_gate.study.mutations import ALL, first
+
+    picked = first(3, 2)
+    assert [m.id for m in picked if m.intent == "harmful"] == [m.id for m in ALL if m.intent == "harmful"][:3]
+    assert [m.id for m in picked if m.intent == "harmless"] == [m.id for m in ALL if m.intent == "harmless"][:2]
+    assert first() == ALL
