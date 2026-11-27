@@ -1,5 +1,6 @@
 """tg: record, check, calibrate, pre-flight and import.
 
+    tg init                                put a rules file, an example case and a CI workflow here
     tg record     --cases cases/           record every case (or --case NAME) with live tools
     tg check      --cases cases/           replay, judge, write the report; exit 1 if the gate fails
                   [--rules trajectory-rules.yaml]   rules for every case, under each case's own
@@ -27,6 +28,7 @@ from .preflight import affected_cases, diff, load_lock, write_lock
 from .recording import now_iso
 from .report import write_report
 from .rules import RulesError, load_suite
+from .scaffold import ACTION_REF, init
 from .targets import DEFAULT_AGENT, TargetError, build, check_meta, load, missing_key
 
 
@@ -159,6 +161,25 @@ def cmd_study(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_init(args: argparse.Namespace) -> int:
+    root = Path(args.dir)
+    done = init(root, cases=args.cases, rules=args.rules, workflow=args.workflow, agent=args.agent, model=args.model, action=args.action)
+    for item in done:
+        where = item.path.relative_to(root) if item.path.is_relative_to(root) else item.path
+        print(f"{item.action:<8} {where.as_posix()}" + (f"  ({item.note})" if item.note else ""))
+    print(f"""
+Next:
+  1. Try the check here, with no key:
+       TG_MODEL=policy-bot tg check --cases {args.cases} --rules {args.rules}
+  2. Gate your own agent: write a module with agent(), live_tools() and cases(), then
+       tg record --agent your_module --cases {args.cases}
+     and review the recordings like code before you commit them.
+  3. Set agent and model in {args.workflow},
+     add the provider key as a repository secret (ANTHROPIC_API_KEY for
+     anthropic:...), and open a pull request.""")
+    return 0
+
+
 def cmd_import(args: argparse.Namespace) -> int:
     try:
         rec = to_recording(read_otlp(Path(args.trace)), args.case, trace_id=args.trace_id)
@@ -179,6 +200,15 @@ def main(argv: list[str] | None = None) -> int:
         if cases:
             p.add_argument("--cases", default="cases", help="directory of approved recordings")
 
+    ini = sub.add_parser("init", help="put a rules file, an example case and a CI workflow into a repository")
+    ini.add_argument("--dir", default=".", help="the repository root (default: here)")
+    ini.add_argument("--cases", default="cases", help="folder for the recordings, relative to --dir")
+    ini.add_argument("--rules", default="trajectory-rules.yaml", help="the rules file for every case, relative to --dir")
+    ini.add_argument("--workflow", default=".github/workflows/trajectory-gate.yml", help="where the CI workflow goes")
+    ini.add_argument("--agent", default=DEFAULT_AGENT, help="the agent the workflow checks (default: the sample, so the first run passes)")
+    ini.add_argument("--model", help="provider:model the workflow uses (default: the stand-in for the sample agent)")
+    ini.add_argument("--action", default=ACTION_REF, help="the GitHub Action the workflow uses, as owner/repo@ref")
+    ini.set_defaults(func=cmd_init)
     rec = sub.add_parser("record", help="record cases with live tools")
     common(rec)
     rec.add_argument("--case", action="append", help="only this case (repeatable)")
