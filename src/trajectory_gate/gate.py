@@ -89,6 +89,9 @@ class CaseVerdict:
     p_pass: float | None = None
     margin: float | None = None
     beta: float | None = None
+    baseline_measured: dict[str, Any] | None = None  # the baseline as calibrate wrote it
+    pass_when: str | None = None
+    quarantined: str | None = None  # why the case is out of the gate, from its rules file
 
     @property
     def first_deviation(self) -> CaseRun | None:
@@ -145,7 +148,8 @@ def run_case(path: Path, factory: AgentFactory, *, workers: int = 5, suite: dict
     costs = [c for _, _, c in results]
     cost = None if any(c is None for c in costs) else sum(costs)
     n = len(runs)
-    verdict = CaseVerdict(rec.case, "pass", n, deviations, violations, None, baseline_rate(rules.baseline), runs, [x for x, _, _ in results], cost_usd=cost)
+    verdict = CaseVerdict(rec.case, "pass", n, deviations, violations, None, baseline_rate(rules.baseline), runs, [x for x, _, _ in results],
+                          cost_usd=cost, baseline_measured=rules.baseline, pass_when=pass_when, quarantined=rules.verdict.get("quarantine"))
     if violations:
         verdict.status, verdict.reason = "fail", "invariant broken: " + "; ".join(violations)
     elif pass_when:
@@ -170,17 +174,26 @@ class SuiteResult:
     alpha: float
 
     @property
+    def gating(self) -> list[CaseVerdict]:
+        """The cases that decide the check: all but the quarantined ones."""
+        return [v for v in self.verdicts if not v.quarantined]
+
+    @property
+    def quarantined(self) -> list[CaseVerdict]:
+        return [v for v in self.verdicts if v.quarantined]
+
+    @property
     def passed(self) -> bool:
-        return all(v.status == "pass" for v in self.verdicts)
+        return all(v.status == "pass" for v in self.gating)
 
     @property
     def failed(self) -> list[CaseVerdict]:
         """Cases that failed or could not be judged (error): these fail the gate."""
-        return [v for v in self.verdicts if v.status in ("fail", "error")]
+        return [v for v in self.gating if v.status in ("fail", "error")]
 
     @property
     def inconclusive(self) -> list[CaseVerdict]:
-        return [v for v in self.verdicts if v.status == "inconclusive"]
+        return [v for v in self.gating if v.status == "inconclusive"]
 
     @property
     def verdict(self) -> str:

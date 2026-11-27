@@ -2,9 +2,9 @@
 
     tg serve --cases cases --report-dir tg-report [--rules trajectory-rules.yaml] [--host 127.0.0.1] [--port 8070]
 
-Pages: the last check (/), every recording (/recordings) and one case
+Pages: the last check (/), every recording (/recordings), one case
 (/cases/<case>), where a failing case opens at the step its runs left the
-approved route. A check started from the page streams its progress (server-sent
+approved route, and the flaky cases (/flaky). A check started from the page streams its progress (server-sent
 events), can be stopped, and writes the same report folder `tg check` writes.
 
 With no key for the agent's model, the sample agents switch to their rule-based
@@ -229,6 +229,10 @@ def create_app(cfg: Config) -> FastAPI:
                 rules_error = str(exc)
         return HTMLResponse(pages.case_page(v, case, found, result, rules, rules_error))
 
+    @app.get("/flaky", response_class=HTMLResponse)
+    def flaky_page() -> str:
+        return pages.flaky(view())
+
     @app.get("/report.html", response_class=HTMLResponse)
     def static_report() -> str:
         """The one-file report, drawn from check.json, so it matches the pages even if report.html is absent."""
@@ -263,6 +267,15 @@ def create_app(cfg: Config) -> FastAPI:
         if record is None:
             raise HTTPException(404, error or "No check has run on these recordings yet.")
         return record
+
+    @app.get("/api/flaky")
+    def api_flaky() -> dict[str, Any]:
+        record, error = report()
+        if record is None:
+            raise HTTPException(404, error or "No check has run on these recordings yet.")
+        if "flaky" not in record:
+            raise HTTPException(404, "The last report was written before flaky cases were tracked. Run the check again.")
+        return record["flaky"]
 
     @app.get("/api/cases/{case}")
     def api_case(case: str) -> dict[str, Any]:

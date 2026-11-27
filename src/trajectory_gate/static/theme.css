@@ -45,6 +45,14 @@ td.case{overflow-wrap:anywhere}
 tr[aria-current] td{font-weight:700;border-bottom:2px solid var(--ink)}
 .pass{color:var(--proceed)} .fail{color:var(--stop)} .error{color:var(--caution)} .inconclusive{color:var(--caution)} .none{color:var(--ink-2)}
 .result{white-space:nowrap;font-weight:600}
+.tag{display:inline-block;margin-left:8px;padding:0 6px;border:1px solid var(--ink);font-size:12px;line-height:18px;color:var(--ink);font-weight:600}
+.table-scroll{overflow-x:auto}
+
+/* The flaky-case report */
+.flaky-report{border-top:2px solid var(--ink);padding-top:12px;margin-top:24px}
+table.flaky{min-width:640px}
+table.flaky td{vertical-align:top;padding-top:6px;padding-bottom:6px;height:auto}
+table.flaky td.mono{white-space:nowrap;letter-spacing:2px}
 
 /* Cases in the static report */
 details.case{border-top:2px solid var(--ink);padding:12px 0 24px}

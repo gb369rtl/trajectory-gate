@@ -6,6 +6,7 @@
                   [--rules trajectory-rules.yaml]   rules for every case, under each case's own
     tg calibrate  --cases cases/ --runs 30 measure each case's natural deviation rate on this build
     tg preflight  --cases cases/           compare the tools now with the tools recorded
+    tg flaky      --report-dir tg-report   the cases that make the gate noisy, from the last checks
     tg import-otel trace.jsonl --case NAME --cases cases/   turn a trace into a case
     tg serve      --cases cases/           browse recordings and the last check, run it, on http://127.0.0.1:8070/
 
@@ -199,6 +200,40 @@ Next:
     return 0
 
 
+def cmd_flaky(args: argparse.Namespace) -> int:
+    from .flaky import flaky_report, read_history, statuses_text
+    from .report import load_check
+
+    out = Path(args.report_dir)
+    try:
+        record = load_check(out)
+    except ValueError as exc:
+        raise Unready(str(exc)) from None
+    if record is None:
+        raise Unready(f"no check report in {out}: run tg check --report-dir {out.as_posix()} first")
+    flaky = flaky_report(record, read_history(out), window=args.window)
+    if args.json:
+        print(json.dumps(flaky, indent=2))
+        return 0
+    print(f"Over the last {flaky['checks']} check(s) of {record.get('agent')} on {(record.get('model') or {}).get('label', 'an unknown model')}:")
+    for f in flaky["cases"]:
+        b = f["baseline"]
+        base = f"baseline {b['deviations']} of {b['runs']}" if b else "no baseline"
+        r = f["recent"]
+        print(f"  {f['case']:<32} {statuses_text(r['statuses']):<12} {base:<20} deviated {r['deviations']} of {r['runs']} recent runs"
+              + ("  [quarantined]" if f.get("quarantined") else ""))
+        for why in f["why"]:
+            print(f"  {'':<32} {why}")
+    if not flaky["cases"]:
+        print("  no flaky cases")
+    for q in flaky["quarantined"]:
+        print(f"quarantined: {q['case']} ({q['reason']})")
+    if flaky["no_baseline"]:
+        print(f"{len(flaky['no_baseline'])} case(s) have no baseline, so any deviation fails them: {', '.join(flaky['no_baseline'])}")
+        print(f"  measure them on main with tg calibrate --cases {record.get('cases_dir') or 'cases'} --runs 30")
+    return 0
+
+
 def cmd_serve(args: argparse.Namespace) -> int:
     from .server import Config, serve
 
@@ -278,6 +313,11 @@ def main(argv: list[str] | None = None) -> int:
     srv.add_argument("--port", type=int, default=int(os.environ.get("TG_PORT") or "8070"), help="port (default 8070)")
     srv.add_argument("--workers", type=int, default=5, help="replays run at once")
     srv.set_defaults(func=cmd_serve)
+    fl = sub.add_parser("flaky", help="list the cases that make the gate noisy, from the last checks in a report folder")
+    fl.add_argument("--report-dir", default="tg-report")
+    fl.add_argument("--window", type=int, default=5, help="how many recent checks of the same agent and model to look back over")
+    fl.add_argument("--json", action="store_true")
+    fl.set_defaults(func=cmd_flaky)
     imp = sub.add_parser("import-otel", help="turn an OTLP JSON trace into a case")
     imp.add_argument("trace")
     imp.add_argument("--case", required=True)

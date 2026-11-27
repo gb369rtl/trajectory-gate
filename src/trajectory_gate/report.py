@@ -19,6 +19,8 @@ from pathlib import Path
 from typing import Any
 
 from .compare import Row
+from .flaky import append_history, flaky_report
+from .flaky import comment_section as flaky_section
 from .gate import CaseVerdict, SuiteResult
 from .recording import Call, now_iso
 
@@ -84,7 +86,7 @@ STATUS_ORDER = {"fail": 0, "error": 0, "inconclusive": 1, "pass": 2}
 
 
 def _result_word(v: CaseVerdict) -> str:
-    return RESULT_WORD[v.status]
+    return RESULT_WORD[v.status] + (" (quarantined)" if v.quarantined else "")
 
 
 def rule_kind(v: CaseVerdict) -> str:
@@ -96,19 +98,21 @@ def rule_kind(v: CaseVerdict) -> str:
     return "baseline test" if v.baseline is not None else "no baseline"
 
 
-def comment(result: SuiteResult, *, rerecord: str = "uv run tg record --case <case>", details_url: str | None = None) -> str:
-    total = len(result.verdicts)
+def comment(result: SuiteResult, *, rerecord: str = "uv run tg record --case <case>", details_url: str | None = None,
+            flaky: dict[str, Any] | None = None, cases_dir: str = "cases") -> str:
+    total = len(result.gating)
     failed = result.failed
     undecided = result.inconclusive
     lines = [MARKER]
+    aside = f" {len(result.quarantined)} quarantined case(s) ran but are not counted." if result.quarantined else ""
     if result.verdict == "passed":
-        lines += ["> [!NOTE]", f"> Trajectory check passed: {total} of {total} cases follow their approved routes."]
+        lines += ["> [!NOTE]", f"> Trajectory check passed: {total} of {total} cases follow their approved routes.{aside}"]
     elif result.verdict == "failed":
         also = f" {len(undecided)} more could not be told apart from their baselines." if undecided else ""
-        lines += ["> [!CAUTION]", f"> Trajectory check failed: {len(failed)} of {total} cases drifted.{also}"]
+        lines += ["> [!CAUTION]", f"> Trajectory check failed: {len(failed)} of {total} cases drifted.{also}{aside}"]
     else:
         lines += ["> [!WARNING]", f"> Trajectory check inconclusive: no case drifted, but {len(undecided)} of {total} could not be told "
-                  "apart from their baselines with the runs allowed. This does not block the merge by itself."]
+                  f"apart from their baselines with the runs allowed. This does not block the merge by itself.{aside}"]
     lines += ["", "| Case | Runs matching | Rule | Result |", "|---|---:|---|---|"]
     for v in sorted(result.verdicts, key=lambda v: (STATUS_ORDER[v.status], v.case)):
         rule = rule_kind(v)
@@ -131,6 +135,7 @@ def comment(result: SuiteResult, *, rerecord: str = "uv run tg record --case <ca
             lines += ["", "Re-run the check, give this case looser rules, or run `tg calibrate` if its baseline is out of date."]
         else:
             lines += ["", f"If the new behaviour is right, re-record it with `{rerecord.replace('<case>', v.case)}` and ask a reviewer to approve the new file."]
+    lines += flaky_section(flaky, cases_dir=cases_dir)
     if details_url:
         lines += ["", f"[Full diagram for every case]({details_url})"]
     cost = [v.cost_usd for v in result.verdicts]
@@ -273,7 +278,8 @@ def case_record(v: CaseVerdict) -> dict[str, Any]:
     return {
         "case": v.case, "status": v.status, "repeats": v.repeats, "deviations": v.deviations, "rule": rule_kind(v),
         "mode": v.runs[0].comparison.mode if v.runs else None, "violations": v.violations, "p_value": v.p_value,
-        "p_pass": v.p_pass, "baseline": v.baseline, "reason": v.reason, "cost_usd": v.cost_usd, "explain": _explain(v),
+        "p_pass": v.p_pass, "baseline": v.baseline, "baseline_measured": v.baseline_measured, "pass_when": v.pass_when,
+        "quarantined": v.quarantined, "reason": v.reason, "cost_usd": v.cost_usd, "explain": _explain(v),
         "approved": approved, "divergence": where,
         "runs": [{"run": r["run"], "matches": r["matches"], "route": of[r["run"]]} for r in runs], "routes": routes,
     }
@@ -290,13 +296,14 @@ def check_record(result: SuiteResult, **meta: Any) -> dict[str, Any]:
 
 
 def write_report(result: SuiteResult, out: Path, *, rerecord: str, details_url: str | None = None, **meta: Any) -> str:
-    """Write comment.md, summary.json, check.json and report.html into `out`; returns the comment."""
+    """Write comment.md, summary.json, check.json and report.html into `out`, and add the check to history.jsonl; returns the comment."""
     from .viewer import render  # the viewer draws from the record built here
 
     out.mkdir(parents=True, exist_ok=True)
     meta.setdefault("finished_at", now_iso())
-    body = comment(result, rerecord=rerecord, details_url=details_url)
     record = check_record(result, **meta)
+    record["flaky"] = flaky_report(record, append_history(out, record))
+    body = comment(result, rerecord=rerecord, details_url=details_url, flaky=record["flaky"], cases_dir=str(meta.get("cases_dir") or "cases"))
     (out / "comment.md").write_text(body, encoding="utf-8", newline="\n")
     (out / "summary.json").write_text(json.dumps(summary(result), indent=2), encoding="utf-8")
     (out / "check.json").write_text(json.dumps(record, indent=1, ensure_ascii=False), encoding="utf-8", newline="\n")

@@ -14,7 +14,6 @@
 .model{margin:0 0 0 auto;color:var(--ink-2);font-size:14px}
 .model .k{margin-right:6px}
 .model .mono{color:var(--ink)}
-.tag{display:inline-block;margin-left:8px;padding:0 6px;border:1px solid var(--ink);font-size:12px;line-height:18px;color:var(--ink);font-weight:600}
 .notice{max-width:1440px;margin:0 auto;padding:10px 24px 12px;border-top:1px solid var(--hair);font-size:14px;line-height:20px;color:var(--ink)}
 .notice b{font-weight:700}
 
@@ -83,7 +82,6 @@ dl.rules dt{color:var(--ink-2);font-weight:600}
 dl.rules dd{margin:0;overflow-wrap:anywhere}
 
 /* Recordings */
-.table-scroll{overflow-x:auto}
 table.recs{min-width:720px}
 .route-text{font-size:12px;line-height:18px}
 td.when{white-space:nowrap;color:var(--ink-2)}

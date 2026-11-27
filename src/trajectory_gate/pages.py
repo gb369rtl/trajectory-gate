@@ -15,11 +15,13 @@ from . import __version__
 from .rules import Rules
 from .viewer import (
     LEGEND,
+    QUARANTINE_TAG,
     STATE_WORD,
     args_text,
     code_html,
     diff_lines,
     esc,
+    flaky_table,
     meta_line,
     model_text,
     ordered,
@@ -79,7 +81,7 @@ def _notice(v: View) -> str:
 def frame(v: View, title: str, body: str, *, active: str, kind: str = "") -> str:
     nav = "".join(
         f'<a href="{href}"{" aria-current=\"page\"" if active == key else ""}>{label}</a>'
-        for key, href, label in (("check", "/", "Check"), ("recordings", "/recordings", "Recordings"))
+        for key, href, label in (("check", "/", "Check"), ("recordings", "/recordings", "Recordings"), ("flaky", "/flaky", "Flaky cases"))
     )
     return (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
@@ -122,7 +124,8 @@ def timetable(v: View, current: str | None = None) -> str:
             runs, result = "–", '<td class="result none">not checked</td>'
         else:
             runs = f'{r["repeats"] - r["deviations"]} of {r["repeats"]}' if r["repeats"] else "–"
-            result = f'<td class="result {r["status"]}">{result_word(r["status"])}</td>'
+            tag = QUARANTINE_TAG if r.get("quarantined") else ""
+            result = f'<td class="result {r["status"]}">{result_word(r["status"])}{tag}</td>'
         rows.append(f'<tr{cur}><td class="case"><a href="{href}">{esc(name)}</a></td><td class="num">{runs}</td>{result}</tr>')
     return ("<section class='timetable' aria-label='Cases'><table><thead><tr><th scope='col'>Case</th>"
             "<th scope='col' class='num'>Runs matching</th><th scope='col'>Result</th></tr></thead>"
@@ -360,6 +363,22 @@ def case_page(v: View, case: str, found: Any, result: dict[str, Any] | None, rul
         parts.append(f"<section><h2>Approved recording</h2><p class='error'>{esc(found.path.name)} cannot be read: {esc(found.error)}</p></section>")
     parts.append(f"<section><h2>Rules</h2>{_rules_dl(v, case, rules, rules_error)}</section>")
     return frame(v, case, head + timetable(v, current=case) + f"<section class='lines'>{''.join(parts)}</section>", active="check", kind="case-view")
+
+
+def flaky(v: View) -> str:
+    """The flaky-case report of the last check: what makes the gate noisy, with the rates to decide on."""
+    record = v.record
+    head = ("<section class='head'><h1>Flaky cases</h1><p class='sub'>"
+            + meta_line("cases whose verdict changed between recent checks, or whose baseline is high",
+                        when_text(record) if record else None) + "</p></section>")
+    if v.record_error:
+        body = f"<section class='wide'><h2>The last report could not be read</h2><p>{esc(v.record_error)}</p></section>"
+    elif not record:
+        body = ("<section class='wide'><p>No check has run yet. Each check adds a line to <span class='mono'>history.jsonl</span> "
+                "in the report folder; this page compares the last five of the same agent and model.</p></section>")
+    else:
+        body = f"<section class='wide flaky-page'>{flaky_table(record, link='/cases/')}</section>"
+    return frame(v, "Flaky cases", head + body, active="flaky")
 
 
 def not_found(v: View, case: str) -> str:
