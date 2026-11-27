@@ -20,8 +20,10 @@ import os
 import sys
 from pathlib import Path
 
+import httpx
+
 from .gate import DEFAULT_SEQUENCE, calibrate, case_paths, run_suite
-from .github import upsert_comment, write_step_summary
+from .github import upsert_comment, write_output, write_step_summary
 from .harness import record_case
 from .otel_import import NotReplayable, read_otlp, to_recording
 from .preflight import affected_cases, diff, load_lock, write_lock
@@ -104,6 +106,10 @@ def cmd_preflight(args: argparse.Namespace) -> int:
         print(f"breaking change to {tool} affects {len(cases)} case(s): {', '.join(cases) or 'none'}")
     if not changes:
         print("tools unchanged")
+    else:
+        lines = ["**Tool changes since the recordings**", ""] + [f"- {c.kind}: `{c.tool}` {c.detail}" for c in changes]
+        lines += [f"- `{tool}` is used by {len(cases)} case(s): {', '.join(cases) or 'none'}" for tool, cases in breaking.items()]
+        write_step_summary("\n".join(lines) + "\n")
     return 1 if breaking and args.strict else 0
 
 
@@ -124,10 +130,14 @@ def cmd_check(args: argparse.Namespace) -> int:
     body = write_report(result, out, rerecord=f"uv run tg record --cases {cases_dir.as_posix()} --case <case>", details_url=run_url,
                         **check_meta(args.agent, target, cases_dir, args.rules, started))
     write_step_summary(body)
+    write_output("verdict", "passed" if result.passed else "failed")
     if args.comment:
         repo, pr, token = os.environ.get("GITHUB_REPOSITORY"), os.environ.get("TG_PR_NUMBER"), os.environ.get("GITHUB_TOKEN")
         if repo and pr and token:
-            print("comment:", upsert_comment(repo, int(pr), token, body))
+            try:
+                print("comment:", upsert_comment(repo, int(pr), token, body))
+            except httpx.HTTPError as exc:  # the verdict stands; only the comment is missing
+                print(f"could not post the pull request comment ({exc}); the verdict is in the job summary")
         else:
             print("not commenting: GITHUB_REPOSITORY, TG_PR_NUMBER and GITHUB_TOKEN are needed")
     print(body)
@@ -252,6 +262,9 @@ def main(argv: list[str] | None = None) -> int:
         return args.func(args)
     except Unready as exc:
         print(f"tg {args.command}: {exc}", file=sys.stderr)
+        if args.command == "check":  # in GitHub Actions, say it where the verdict would have been
+            write_step_summary(f"> [!WARNING]\n> Trajectory check could not run: {exc}\n")
+            write_output("verdict", "not-run")
         return 2
 
 

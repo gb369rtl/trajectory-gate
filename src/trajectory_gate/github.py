@@ -40,3 +40,13 @@ def write_step_summary(markdown: str) -> bool:
     with open(path, "a", encoding="utf-8") as fh:
         fh.write(markdown + "\n")
     return True
+
+
+def write_output(name: str, value: str) -> bool:
+    """Set a step output when running in GitHub Actions (the Action reads `verdict`)."""
+    path = os.environ.get("GITHUB_OUTPUT")
+    if not path:
+        return False
+    with open(path, "a", encoding="utf-8") as fh:
+        fh.write(f"{name}={value}\n")
+    return True
