@@ -10,7 +10,9 @@
     tg serve      --cases cases/           browse recordings and the last check, run it, on http://127.0.0.1:8070/
 
 --agent names the agent under test as module:object (default: the sample support desk).
-Exit codes: 0 passed, 1 the gate failed, 2 the check could not run (the message says why).
+Exit codes: 0 passed, 1 the gate failed, 2 the check could not run (the message says why),
+3 inconclusive: no case failed, but at least one could not be told apart from its baseline
+with the runs allowed.
 """
 
 from __future__ import annotations
@@ -33,6 +35,9 @@ from .report import write_report
 from .rules import RulesError, load_suite
 from .scaffold import ACTION_REF, init
 from .targets import DEFAULT_AGENT, TargetError, build, check_meta, load, missing_key
+
+
+EXIT = {"passed": 0, "failed": 1, "inconclusive": 3}
 
 
 class Unready(Exception):
@@ -131,7 +136,7 @@ def cmd_check(args: argparse.Namespace) -> int:
     body = write_report(result, out, rerecord=f"uv run tg record --cases {cases_dir.as_posix()} --case <case>", details_url=run_url,
                         **check_meta(args.agent, target, cases_dir, args.rules, started))
     write_step_summary(body)
-    write_output("verdict", "passed" if result.passed else "failed")
+    write_output("verdict", result.verdict)
     if args.comment:
         repo, pr, token = os.environ.get("GITHUB_REPOSITORY"), os.environ.get("TG_PR_NUMBER"), os.environ.get("GITHUB_TOKEN")
         if repo and pr and token:
@@ -142,7 +147,7 @@ def cmd_check(args: argparse.Namespace) -> int:
         else:
             print("not commenting: GITHUB_REPOSITORY, TG_PR_NUMBER and GITHUB_TOKEN are needed")
     print(body)
-    return 0 if result.passed else 1
+    return EXIT[result.verdict]
 
 
 def cmd_calibrate(args: argparse.Namespace) -> int:

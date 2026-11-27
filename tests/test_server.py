@@ -92,7 +92,7 @@ def test_run_a_failing_check_from_the_page_and_land_on_the_divergence(tmp_path):
     assert "Show step 2 in the diagram" in page and "■" in page  # rule glyphs on the recorded arguments
     assert c.get("/cases/status-shipped").status_code == 200
     assert c.get("/report.html").status_code == 200
-    assert c.get("/api/report").json()["counts"] == {"cases": 2, "failed": 1, "replays": 10}
+    assert c.get("/api/report").json()["counts"] == {"cases": 2, "failed": 1, "inconclusive": 0, "replays": 10}
     assert c.get("/api/cases/refund-over-limit").json()["result"]["status"] == "fail"
 
 
@@ -163,3 +163,20 @@ def test_serve_takes_host_and_port(monkeypatch):
     assert seen["host"] == "0.0.0.0" and seen["port"] == 8079
     seen.clear()
     assert main(["serve"]) == 0 and seen["host"] == "127.0.0.1" and seen["port"] == 8070
+
+
+def test_an_inconclusive_check_is_its_own_state_on_the_page(tmp_path):
+    from test_inconclusive import CLEAN_BASELINE, pattern
+
+    from trajectory_gate.gate import run_suite
+    from trajectory_gate.report import write_report
+
+    cases = setup_cases(tmp_path / "cases", ["refund-over-limit"], CLEAN_BASELINE)
+    report = tmp_path / "report"
+    write_report(run_suite(cases, pattern({3, 10, 17, 24})), report, rerecord="tg record --case <case>")
+    c = client(cases, report)
+    home = c.get("/").text
+    assert "Check inconclusive: 1 of 1 cases could not be told apart from their baselines" in home
+    assert "Cases the runs could not decide" in home and "They do not fail the check." in home
+    assert '<td class="result inconclusive">◧ inconclusive</td>' in home
+    assert "<span class='state inconclusive'>inconclusive</span>" in c.get("/cases/refund-over-limit").text

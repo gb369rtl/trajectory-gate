@@ -35,6 +35,7 @@
 .rail li.pass::before{background:var(--ink);border-color:var(--ink)}
 .rail li.fail::before,.rail li.deviated::before{background:var(--signal);border-color:var(--ink)}
 .rail li.error::before{border-color:var(--caution)}
+.rail li.inconclusive::before{background:linear-gradient(90deg,var(--ink) 50%,var(--ground) 50%);border-color:var(--ink)}
 
 /* Results on the overview */
 .lines h2{margin-top:0}
@@ -45,6 +46,9 @@
 .drift p{margin:0}
 .drift .route{border-top:0;margin-top:0}
 .after{margin-top:16px;color:var(--ink-2)}
+.undecided-h{margin-top:40px;border-top:2px solid var(--ink);padding-top:12px}
+.after-h{color:var(--ink-2);max-width:72ch}
+.why-small{color:var(--ink-2);font-size:14px;line-height:20px;max-width:80ch}
 .families-h{margin-top:24px}
 table.families td{font-size:13px;line-height:20px;padding:6px}
 .state.none{color:var(--ink-2)}

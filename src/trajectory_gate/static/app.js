@@ -41,7 +41,7 @@
     for (var i = 0; i < n; i++) rail.appendChild(document.createElement("li"));
     rail.hidden = false;
   }
-  var WORD = { pass: "passed", fail: "failed", error: "error", deviated: "deviated, decided when all cases are in" };
+  var WORD = { pass: "passed", fail: "failed", inconclusive: "inconclusive", error: "error", deviated: "deviated, decided when all cases are in" };
 
   function listen() {
     if (source) source.close();
@@ -62,7 +62,9 @@
     source.addEventListener("done", function (e) {
       var d = JSON.parse(e.data);
       source.close();
-      say((d.passed ? "Check passed" : "Check failed: " + d.failed + " of " + d.cases + " cases drifted") + ". Loading the report…");
+      var text = d.verdict === "inconclusive" ? "Check inconclusive: " + d.inconclusive + " of " + d.cases + " cases could not be decided"
+        : d.passed ? "Check passed" : "Check failed: " + d.failed + " of " + d.cases + " cases drifted";
+      say(text + ". Loading the report…");
       location.reload();
     });
     source.addEventListener("stopped", function (e) {

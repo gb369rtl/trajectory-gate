@@ -11,6 +11,14 @@ Each case is replayed several times and judged on two tiers:
    deviates more than that baseline; Holm's correction keeps the chance of a
    false alarm across all cases at alpha.
 
+A deviating case that the test does not fail is not simply passed. It passes
+only if its runs also rule out a real rise: a second one-sided test asks
+whether the rate could be as high as the baseline plus `margin` (0.2 by
+default), and passes the case when that is unlikely (at most `beta`). When
+neither test decides, the case is inconclusive: its deviation rate cannot be
+told apart from its baseline with the runs allowed. Forcing such a case to pass
+or fail is what makes a gate flap between runs of unchanged code.
+
 Repeats are adaptive: a case starts with a few runs and escalates only if it
 deviates, so a green pull request stays cheap while a red one gets enough runs
 to be sure. A case may instead require an exact count, such as `5 of 5`.
@@ -33,7 +41,8 @@ from .recording import Recording
 from .replay import replay
 from .rules import CaseRun, Rules, judge, rules_path
 
-DEFAULT_SEQUENCE = {"test": "binomial_vs_baseline", "alpha": 0.01, "start_repeats": 5, "max_repeats": 30}
+DEFAULT_SEQUENCE = {"test": "binomial_vs_baseline", "alpha": 0.01, "start_repeats": 5, "max_repeats": 30,
+                    "margin": 0.2, "beta": 0.1}
 
 
 def binomial_tail(k: int, n: int, p: float) -> float:
@@ -41,6 +50,13 @@ def binomial_tail(k: int, n: int, p: float) -> float:
     if k <= 0:
         return 1.0
     return min(1.0, sum(math.comb(n, i) * p**i * (1 - p) ** (n - i) for i in range(k, n + 1)))
+
+
+def binomial_cdf(k: int, n: int, p: float) -> float:
+    """P(X <= k) for X ~ Binomial(n, p)."""
+    if k < 0:
+        return 0.0
+    return min(1.0, sum(math.comb(n, i) * p**i * (1 - p) ** (n - i) for i in range(0, min(k, n) + 1)))
 
 
 def baseline_rate(baseline: dict[str, Any] | None) -> float | None:
@@ -59,7 +75,7 @@ def parse_pass_when(text: str) -> tuple[int, int]:
 @dataclass
 class CaseVerdict:
     case: str
-    status: str  # pass | fail | error
+    status: str  # pass | fail | inconclusive | error
     repeats: int
     deviations: int
     violations: list[str]
@@ -69,6 +85,10 @@ class CaseVerdict:
     replays: list[Recording] = field(repr=False, default_factory=list)
     reason: str = ""
     cost_usd: float | None = None
+    # The second test, for a deviating case with a baseline: P(this few deviations | rate = baseline + margin).
+    p_pass: float | None = None
+    margin: float | None = None
+    beta: float | None = None
 
     @property
     def first_deviation(self) -> CaseRun | None:
@@ -139,6 +159,8 @@ def run_case(path: Path, factory: AgentFactory, *, workers: int = 5, suite: dict
             verdict.reason = f"{deviations} of {n} runs deviated; with no baseline measured (tg calibrate), any deviation counts"
         else:
             verdict.reason = f"{deviations} of {n} runs deviated; baseline rate {p0:.3f}"
+            verdict.margin, verdict.beta = float(seq["margin"]), float(seq["beta"])
+            verdict.p_pass = binomial_cdf(deviations, n, min(1.0, p0 + verdict.margin))
     return verdict
 
 
@@ -153,7 +175,19 @@ class SuiteResult:
 
     @property
     def failed(self) -> list[CaseVerdict]:
-        return [v for v in self.verdicts if v.status != "pass"]
+        """Cases that failed or could not be judged (error): these fail the gate."""
+        return [v for v in self.verdicts if v.status in ("fail", "error")]
+
+    @property
+    def inconclusive(self) -> list[CaseVerdict]:
+        return [v for v in self.verdicts if v.status == "inconclusive"]
+
+    @property
+    def verdict(self) -> str:
+        """passed | failed | inconclusive: a failure wins; inconclusive means nothing failed but not every case was decided."""
+        if self.failed:
+            return "failed"
+        return "inconclusive" if self.inconclusive else "passed"
 
 
 def holm(verdicts: list[CaseVerdict], alpha: float) -> None:
@@ -168,6 +202,20 @@ def holm(verdicts: list[CaseVerdict], alpha: float) -> None:
                 v.reason += f"; p = {v.p_value:.4g} at or below the Holm threshold {threshold:.4g}"
         else:
             break
+
+
+def settle(verdicts: list[CaseVerdict]) -> None:
+    """After Holm: a deviating case the baseline test did not fail passes only if its runs rule out a real rise."""
+    for v in verdicts:
+        if v.status != "pass" or v.p_pass is None or v.beta is None:
+            continue
+        if v.p_pass > v.beta:
+            v.status = "inconclusive"
+            v.reason += (f"; more than the baseline, but too few deviations to call it a regression and too many to rule out "
+                         f"a rise of {v.margin:g} in the rate (p = {v.p_pass:.3g} above {v.beta:g}): more runs, looser rules for "
+                         f"this case, or a new baseline would decide it")
+        else:
+            v.reason += f"; within the baseline: a rise of {v.margin:g} in the rate is unlikely (p = {v.p_pass:.3g})"
 
 
 def run_suite(cases_dir: Path, factory: AgentFactory, *, alpha: float = DEFAULT_SEQUENCE["alpha"], workers: int = 5,
@@ -196,6 +244,7 @@ def run_suite(cases_dir: Path, factory: AgentFactory, *, alpha: float = DEFAULT_
             progress("case", {"case": v.case, "status": "deviated" if pending else v.status, "repeats": v.repeats,
                               "deviations": v.deviations, "reason": v.reason})
     holm(verdicts, alpha)
+    settle(verdicts)
     return SuiteResult(verdicts, alpha)
 
 

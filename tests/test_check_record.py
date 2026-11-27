@@ -56,7 +56,7 @@ def test_check_writes_a_record_the_viewer_can_draw_again(tmp_path, monkeypatch):
     assert main(["check", "--agent", "trajectory_gate.sample.drifted", "--cases", str(tmp_path / "cases"), "--report-dir", str(out)]) == 1
     record = load_check(out)
     assert record["format"] == "trajectory-check/v1" and record["passed"] is False
-    assert record["counts"] == {"cases": 2, "failed": 1, "replays": 10}
+    assert record["counts"] == {"cases": 2, "failed": 1, "inconclusive": 0, "replays": 10}
     assert record["model"] == {"provider": "scripted", "model": "policy-bot", "stand_in": True, "label": "policy-bot, a rule-based stand-in for a model"}
     assert "rule 2" in record["agent_description"] and record["agent"] == "trajectory_gate.sample.drifted"
     case = next(c for c in record["cases"] if c["case"] == "refund-over-limit")

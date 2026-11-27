@@ -78,8 +78,13 @@ def _explain(v: CaseVerdict) -> list[str]:
     return [f"{text} in {n} of {v.repeats} runs" for text, n in what.most_common()]
 
 
+RESULT_WORD = {"pass": "■ passed", "fail": "□ failed", "inconclusive": "◧ inconclusive", "error": "□ error"}
+# Failed and errored cases first, then the undecided, then the passes.
+STATUS_ORDER = {"fail": 0, "error": 0, "inconclusive": 1, "pass": 2}
+
+
 def _result_word(v: CaseVerdict) -> str:
-    return {"pass": "■ passed", "fail": "□ failed", "error": "□ error"}[v.status]
+    return RESULT_WORD[v.status]
 
 
 def rule_kind(v: CaseVerdict) -> str:
@@ -94,16 +99,21 @@ def rule_kind(v: CaseVerdict) -> str:
 def comment(result: SuiteResult, *, rerecord: str = "uv run tg record --case <case>", details_url: str | None = None) -> str:
     total = len(result.verdicts)
     failed = result.failed
+    undecided = result.inconclusive
     lines = [MARKER]
-    if result.passed:
+    if result.verdict == "passed":
         lines += ["> [!NOTE]", f"> Trajectory check passed: {total} of {total} cases follow their approved routes."]
+    elif result.verdict == "failed":
+        also = f" {len(undecided)} more could not be told apart from their baselines." if undecided else ""
+        lines += ["> [!CAUTION]", f"> Trajectory check failed: {len(failed)} of {total} cases drifted.{also}"]
     else:
-        lines += ["> [!CAUTION]", f"> Trajectory check failed: {len(failed)} of {total} cases drifted."]
+        lines += ["> [!WARNING]", f"> Trajectory check inconclusive: no case drifted, but {len(undecided)} of {total} could not be told "
+                  "apart from their baselines with the runs allowed. This does not block the merge by itself."]
     lines += ["", "| Case | Runs matching | Rule | Result |", "|---|---:|---|---|"]
-    for v in sorted(result.verdicts, key=lambda v: (v.status == "pass", v.case)):
+    for v in sorted(result.verdicts, key=lambda v: (STATUS_ORDER[v.status], v.case)):
         rule = rule_kind(v)
         lines.append(f"| {v.case} | {v.repeats - v.deviations} of {v.repeats} | {rule} | {_result_word(v)} |")
-    for v in failed:
+    for v in failed + undecided:
         lines += ["", f"**{v.case}**: {v.reason}", ""]
         if v.violations:
             lines += [f"- {x}" for x in v.violations]
@@ -117,7 +127,10 @@ def comment(result: SuiteResult, *, rerecord: str = "uv run tg record --case <ca
                 block.append(f"run {i:<5} {line}")
             lines += ["```text", *block, "```"]
             lines += [f"- {x}" for x in _explain(v)]
-        lines += ["", f"If the new behaviour is right, re-record it with `{rerecord.replace('<case>', v.case)}` and ask a reviewer to approve the new file."]
+        if v.status == "inconclusive":
+            lines += ["", "Re-run the check, give this case looser rules, or run `tg calibrate` if its baseline is out of date."]
+        else:
+            lines += ["", f"If the new behaviour is right, re-record it with `{rerecord.replace('<case>', v.case)}` and ask a reviewer to approve the new file."]
     if details_url:
         lines += ["", f"[Full diagram for every case]({details_url})"]
     cost = [v.cost_usd for v in result.verdicts]
@@ -130,10 +143,11 @@ def comment(result: SuiteResult, *, rerecord: str = "uv run tg record --case <ca
 def summary(result: SuiteResult) -> dict[str, Any]:
     return {
         "passed": result.passed,
+        "verdict": result.verdict,
         "alpha": result.alpha,
         "cases": [
             {"case": v.case, "status": v.status, "repeats": v.repeats, "deviations": v.deviations, "violations": v.violations,
-             "p_value": v.p_value, "baseline": v.baseline, "reason": v.reason, "cost_usd": v.cost_usd}
+             "p_value": v.p_value, "p_pass": v.p_pass, "baseline": v.baseline, "reason": v.reason, "cost_usd": v.cost_usd}
             for v in result.verdicts
         ],
     }
@@ -259,7 +273,7 @@ def case_record(v: CaseVerdict) -> dict[str, Any]:
     return {
         "case": v.case, "status": v.status, "repeats": v.repeats, "deviations": v.deviations, "rule": rule_kind(v),
         "mode": v.runs[0].comparison.mode if v.runs else None, "violations": v.violations, "p_value": v.p_value,
-        "baseline": v.baseline, "reason": v.reason, "cost_usd": v.cost_usd, "explain": _explain(v),
+        "p_pass": v.p_pass, "baseline": v.baseline, "reason": v.reason, "cost_usd": v.cost_usd, "explain": _explain(v),
         "approved": approved, "divergence": where,
         "runs": [{"run": r["run"], "matches": r["matches"], "route": of[r["run"]]} for r in runs], "routes": routes,
     }
@@ -268,8 +282,8 @@ def case_record(v: CaseVerdict) -> dict[str, Any]:
 def check_record(result: SuiteResult, **meta: Any) -> dict[str, Any]:
     """Everything the viewer needs to draw the check again. `meta` says what was checked: agent, model, folders, times."""
     return {
-        "format": CHECK_FORMAT, "passed": result.passed, "alpha": result.alpha,
-        "counts": {"cases": len(result.verdicts), "failed": len(result.failed),
+        "format": CHECK_FORMAT, "passed": result.passed, "verdict": result.verdict, "alpha": result.alpha,
+        "counts": {"cases": len(result.verdicts), "failed": len(result.failed), "inconclusive": len(result.inconclusive),
                    "replays": sum(v.repeats for v in result.verdicts)},
         **meta, "cases": [case_record(v) for v in result.verdicts],
     }

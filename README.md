@@ -59,7 +59,7 @@ Keys come only from the environment; nothing reads or writes a key file, and no 
 | Command | Flags |
 |---|---|
 | `tg serve` | `--cases DIR` (default `cases`), `--report-dir DIR` (`tg-report`), `--rules FILE`, `--agent MODULE`, `--host` (`127.0.0.1`), `--port` (`8070`), `--workers` (5) |
-| `tg check` | `--cases`, `--rules`, `--agent`, `--case NAME` (repeatable), `--report-dir` (`tg-report`), `--alpha` (0.01), `--workers`, `--comment`. Exit 0 passed, 1 failed, 2 could not run |
+| `tg check` | `--cases`, `--rules`, `--agent`, `--case NAME` (repeatable), `--report-dir` (`tg-report`), `--alpha` (0.01), `--workers`, `--comment`. Exit 0 passed, 1 failed, 2 could not run, 3 inconclusive |
 | `tg init` | `--dir`, `--cases`, `--rules`, `--workflow`, `--agent`, `--model`, `--action` |
 | `tg record`, `tg calibrate`, `tg preflight`, `tg import-otel`, `tg study` | see `tg <command> --help` |
 
@@ -99,8 +99,9 @@ ssh -L 8070:127.0.0.1:8070 user@host
 | `comment` | Post the verdict as one PR comment, updated in place | `true` |
 | `python-version` | Python for tg (3.15 or later) | `3.15` |
 | `artifact-name` | Name of the uploaded report | `trajectory-gate-report` |
+| `inconclusive` | What an inconclusive verdict does to the job: `warn` passes it with a warning, `fail` fails it | `warn` |
 
-Outputs: `passed`, `exit-code` (0 passed, 1 the gate failed, 2 the check could not run) and `report-path`. A failure to install or start tg is reported as "could not run", never as drift.
+Outputs: `passed`, `verdict` (`passed`, `failed`, `inconclusive` or `not-run`), `exit-code` (0 passed, 1 the gate failed, 2 the check could not run, 3 inconclusive) and `report-path`. A failure to install or start tg is reported as "could not run", never as drift.
 
 [examples/github/trajectory-gate.yml](examples/github/trajectory-gate.yml) is a complete workflow (what `tg init` writes for your own agent). It runs on `pull_request` only (never `pull_request_target`), gives fork pull requests a "maintainer run needed" summary instead of a failure, decides in a step rather than with a `paths:` filter (a skipped required check blocks merges), passes inputs through `env` rather than `${{ }}` in scripts, and asks for no more than read access and pull-request comments.
 
@@ -117,6 +118,7 @@ For your own agent, build an image `FROM trajectory-gate:dev` and add its depend
 
 - **The PR comment and job summary**: one line (passed, or how many cases drifted), a table of cases (runs matching, which rule decided, result), and for each failed case the approved route above the runs that drifted, with a skipped step as a dotted gap, an extra call marked `+` and changed arguments marked `*`; then the command that re-records the case if the change is intended.
 - **The report and `tg serve`**: each case is a line diagram. The approved route is the top line; below it is one line per distinct route the runs took, labelled with its runs ("runs 1–5"). A filled station is a call made as approved, a hollow station with a broken line is a skipped step, a station on a spur below the line is an extra call, a yellow station cased in black is a call with different arguments, and a yellow signal stands over the station where a run first left the route. Hovering or focusing a station highlights the same step on every line.
+- **Three verdicts.** ■ passed, □ failed, and ◧ inconclusive: the case deviated more than its baseline, but too little to call a regression with the runs allowed (for a case calibrated at 0 deviations in 30, that is 4 deviations in 30 runs on its own, or 4 to 5 when Holm's correction spreads alpha over 30 cases). An inconclusive case does not fail the check; the check as a whole is inconclusive (exit code 3) when nothing failed and at least one case was undecided, and the comment says which cases and what would decide them: more runs, looser rules for that case, or a new baseline. `verdict: {sequence: {margin: 0.2, beta: 0.1}}` in a rules file sets the rise a pass must rule out and how sure it must be.
 - **A failing case** opens at that point: a sentence such as "Runs 1–5 left the approved route at step 2: check_policy was skipped.", the approved and replayed call as `−` and `+` lines, then the recording with each argument marked ■ must match exactly, □ may vary within its rule, or – ignored, and the rules in effect.
 
 ## How it works
@@ -125,7 +127,7 @@ For your own agent, build an image `FROM trajectory-gate:dev` and add its depend
 2. **Approve.** A person reads the recording. If the steps are right, it is committed like code. A rules file for every case (`trajectory-rules.yaml`, passed with `--rules`) and, where one case needs more, a file beside it (`cases/<case>.rules.yaml`) say what must hold.
 3. **Calibrate.** `tg calibrate` replays the approved build many times and stores each case's natural deviation rate, because a model does not take the same path every time.
 4. **Replay on a pull request.** The new build gets each recorded input; its model runs for real, but every tool call is answered from the recording, so nothing reaches the network or a database. A call the recording lacks gets a marked error and the run goes on.
-5. **Judge.** Each case is replayed several times. Invariants (`must_call`, `must_not_call`, before/after order) fail on any violation. Other deviations are tested against the case's baseline with a binomial test, with Holm's correction across cases; a case with a measured baseline that deviates is re-run up to 30 times before the decision. Without a baseline any deviation fails, so no extra runs are spent.
+5. **Judge.** Each case is replayed several times. Invariants (`must_call`, `must_not_call`, before/after order) fail on any violation. Other deviations are tested against the case's baseline with a binomial test, with Holm's correction across cases; a case with a measured baseline that deviates is re-run up to 30 times before the decision. Without a baseline any deviation fails, so no extra runs are spent. A deviating case the test does not fail passes only if its runs also rule out a real rise (a second binomial test against the baseline plus 0.2); when neither test decides, the case is **inconclusive** rather than forced to pass or fail.
 6. **Report.** The check passes or fails, the PR comment shows the approved route against the runs that drifted, and the full route diagrams are uploaded as an HTML artifact; `tg serve` shows the same report in a browser. If the change is intended, the author re-records and a reviewer approves the new file.
 
 ## A rules file

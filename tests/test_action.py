@@ -134,3 +134,43 @@ def test_when_tg_cannot_even_start_the_job_does_not_claim_drift(runner, tmp_path
     assert r["outputs"] == {"exit-code": "2", "passed": "false"}
     assert "could not start: installing or launching tg failed (exit 1)" in r["summary"]
     assert "could not run" in r["fail"].stdout
+
+
+WOBBLY = '''\
+import itertools
+import threading
+
+from trajectory_gate.sample.scripted import policy_bot
+from trajectory_gate.sample.support import make_agent
+
+_n = itertools.count(1)
+_lock = threading.Lock()
+
+
+def agent():
+    # Build 1 is tg check making sure the agent can run; replays 2-31 are the case's 30 runs.
+    with _lock:
+        n = next(_n)
+    return make_agent(policy_bot(skip_lookup=n in {4, 11, 18, 25}))
+'''
+
+
+def _inconclusive_workspace(tmp_path):
+    work = tmp_path / "work"
+    setup_cases(work / "cases", ["refund-over-limit"], "rules: trajectory-rules/v1\nbaseline: {runs: 30, deviations: 0}\n")
+    (work / "wobbly_gate.py").write_text(WOBBLY, encoding="utf-8")
+
+
+def test_an_inconclusive_check_warns_and_passes_the_job_by_default(runner, tmp_path):
+    _inconclusive_workspace(tmp_path)
+    r = runner({"model": "policy-bot", "agent": "wobbly_gate"})
+    assert r["outputs"] == {"verdict": "inconclusive", "exit-code": "3", "passed": "false"}
+    assert "Trajectory check inconclusive" in r["summary"] and "◧ inconclusive" in r["summary"]
+    assert r["fail"].returncode == 0 and "::warning title=Trajectory check inconclusive::" in r["fail"].stdout
+
+
+def test_a_workflow_can_treat_inconclusive_as_a_failure(runner, tmp_path):
+    _inconclusive_workspace(tmp_path)
+    r = runner({"model": "policy-bot", "agent": "wobbly_gate", "inconclusive": "fail"})
+    assert r["outputs"]["exit-code"] == "3"
+    assert r["fail"].returncode == 1 and "::error title=Trajectory check inconclusive::" in r["fail"].stdout

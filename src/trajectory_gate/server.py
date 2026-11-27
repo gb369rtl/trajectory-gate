@@ -45,7 +45,7 @@ class CheckRun:
     def __init__(self) -> None:
         self.cond = threading.Condition()
         self.events: list[tuple[str, dict[str, Any]]] = []
-        self.state = "idle"  # idle | running | stopping | passed | failed | stopped | error
+        self.state = "idle"  # idle | running | stopping | passed | failed | inconclusive | stopped | error
         self.stop_flag = threading.Event()
         self.total = 0
         self.decided: list[dict[str, Any]] = []
@@ -320,8 +320,10 @@ def _run_check(cfg: Config, run: CheckRun, suite: dict[str, Any] | None) -> None
     except OSError as exc:
         run.finish("error", "failed", {"message": f"The check finished but its report could not be written to {cfg.report_dir}: {exc.strerror or exc}."})
         return
-    run.finish("passed" if result.passed else "failed", "done",
-               {"passed": result.passed, "failed": len(result.failed), "cases": len(result.verdicts)})
+    done = {"passed": result.passed, "failed": len(result.failed), "cases": len(result.verdicts)}
+    if result.inconclusive:
+        done |= {"verdict": result.verdict, "inconclusive": len(result.inconclusive)}
+    run.finish(result.verdict, "done", done)
 
 
 def serve(cfg: Config, host: str, port: int) -> None:

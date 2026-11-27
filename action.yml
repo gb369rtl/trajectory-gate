@@ -58,13 +58,20 @@ inputs:
     description: Name of the uploaded report artifact.
     required: false
     default: trajectory-gate-report
+  inconclusive:
+    description: What an inconclusive verdict (nothing failed, but some case could not be told apart from its baseline) does to the job. warn passes the job with a warning; fail fails it.
+    required: false
+    default: warn
 
 outputs:
   passed:
     description: "true when every case followed its approved route."
     value: ${{ steps.check.outputs.passed }}
+  verdict:
+    description: passed, failed, inconclusive or not-run.
+    value: ${{ steps.check.outputs.verdict }}
   exit-code:
-    description: 0 passed, 1 the gate failed, 2 the check could not run.
+    description: 0 passed, 1 the gate failed, 2 the check could not run, 3 inconclusive.
     value: ${{ steps.check.outputs.exit-code }}
   report-path:
     description: Where the report was written.
@@ -101,7 +108,7 @@ runs:
           tg preflight --cases "$TG_IN_CASES" --agent "$TG_IN_AGENT" || true
         fi
         # tg writes the verdict table (or why it could not run) to the job summary,
-        # and verdict=passed|failed|not-run to this step's outputs.
+        # and verdict=passed|failed|inconclusive|not-run to this step's outputs.
         status=0
         tg "${args[@]}" || status=$?
         verdict=$(sed -n 's/^verdict=//p' "$GITHUB_OUTPUT" | tail -n 1)
@@ -109,6 +116,7 @@ runs:
           passed) code=0 ;;
           failed) code=1 ;;
           not-run) code=2 ;;
+          inconclusive) code=3 ;;
           *) code=2
              printf '> [!WARNING]\n> Trajectory check could not start: installing or launching tg failed (exit %s). The log of this step says why.\n' "$status" >> "$GITHUB_STEP_SUMMARY" ;;
         esac
@@ -129,8 +137,15 @@ runs:
       env:
         TG_CODE: ${{ steps.check.outputs.exit-code }}
         TG_IN_REPORT: ${{ inputs.report-path }}
+        TG_IN_INCONCLUSIVE: ${{ inputs.inconclusive }}
       run: |
-        if [ "$TG_CODE" = "1" ]; then
+        if [ "$TG_CODE" = "3" ] && [ "$TG_IN_INCONCLUSIVE" != "fail" ]; then
+          echo "::warning title=Trajectory check inconclusive::No case drifted, but some could not be told apart from their baselines with the runs allowed. The job summary lists them; re-run, loosen their rules, or recalibrate."
+          exit 0
+        fi
+        if [ "$TG_CODE" = "3" ]; then
+          echo "::error title=Trajectory check inconclusive::Some cases could not be told apart from their baselines, and this workflow treats that as a failure (inconclusive: fail)."
+        elif [ "$TG_CODE" = "1" ]; then
           echo "::error title=Trajectory check failed::Some cases drifted from their approved routes. The job summary has the table; $TG_IN_REPORT/report.html (in the uploaded artifact) shows where each run diverged."
         else
           echo "::error title=Trajectory check could not run::The job summary and the log above say why (exit code ${TG_CODE:-unknown})."

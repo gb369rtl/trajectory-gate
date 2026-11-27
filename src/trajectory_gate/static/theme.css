@@ -43,7 +43,7 @@ td.num,th.num{text-align:right;white-space:nowrap}
 td.case{overflow-wrap:anywhere}
 /* The case on screen: bold, over a 2px ink rule like the theme's section rules */
 tr[aria-current] td{font-weight:700;border-bottom:2px solid var(--ink)}
-.pass{color:var(--proceed)} .fail{color:var(--stop)} .error{color:var(--caution)} .none{color:var(--ink-2)}
+.pass{color:var(--proceed)} .fail{color:var(--stop)} .error{color:var(--caution)} .inconclusive{color:var(--caution)} .none{color:var(--ink-2)}
 .result{white-space:nowrap;font-weight:600}
 
 /* Cases in the static report */

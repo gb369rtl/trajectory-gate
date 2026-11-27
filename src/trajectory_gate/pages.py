@@ -189,25 +189,35 @@ def overview(v: View) -> str:
                  "The report shows, for every case, the approved route against the routes the runs took, and where a run left it.</p>"
                  f"<p>From a terminal: <code>tg check --cases {esc(cfg.cases_dir)} --report-dir {esc(cfg.report_dir)}</code></p>")
     else:
-        failing = [c for c in ordered(record) if c["status"] != "pass"]
-        if not failing:
+        failing = [c for c in ordered(record) if c["status"] in ("fail", "error")]
+        undecided = [c for c in ordered(record) if c["status"] == "inconclusive"]
+        if not failing and not undecided:
             lines = (f"<h2>Every case followed its approved route</h2><p>{record['counts']['replays']} replays across "
                      f"{record['counts']['cases']} cases. Open a case to see its recording, its rules and its runs.</p>"
                      f"{route_families(record)}<p class='after'><a href='/report.html'>The full report as one file</a>, as uploaded by CI.</p>")
         else:
-            blocks = []
-            for c in failing:
-                where = c.get("divergence")
-                text = where["text"] if where else c["reason"]
-                diagram = route_svg(c, ids=False, only=where["route"]) if where else ""
-                blocks.append(
-                    f"<article class='drift'><h3><a href='/cases/{esc(c['case'])}#diverge'>{esc(c['case'])}</a>"
-                    f"<span class='state {c['status']}'>{STATE_WORD[c['status']]}</span></h3>"
-                    f"<p>{esc(text)}</p>{diagram}</article>"
-                )
-            lines = (f"<h2>Where the failing cases left the route</h2>{LEGEND}{''.join(blocks)}"
-                     "<p class='after'><a href='/report.html'>The full report as one file</a>, as uploaded by CI.</p>")
+            sections = []
+            if failing:
+                sections.append(f"<h2>Where the failing cases left the route</h2>{LEGEND}{''.join(_drift_block(c) for c in failing)}")
+            if undecided:
+                sections.append(
+                    "<h2 class='undecided-h'>Cases the runs could not decide</h2>"
+                    "<p class='after-h'>Each deviated more than its baseline, but too little to call a regression with the runs allowed. "
+                    "They do not fail the check. Re-run it, give the case looser rules, or recalibrate if its baseline is out of date.</p>"
+                    + ("" if failing else LEGEND) + "".join(_drift_block(c, reason=True) for c in undecided))
+            lines = "".join(sections) + "<p class='after'><a href='/report.html'>The full report as one file</a>, as uploaded by CI.</p>"
     return frame(v, title, head + timetable(v) + f"<section class='lines' aria-label='Results'>{lines}</section>", active="check")
+
+
+def _drift_block(c: dict[str, Any], *, reason: bool = False) -> str:
+    """One case on the overview: where its runs left the route, and the line of the first run that did."""
+    where = c.get("divergence")
+    text = where["text"] if where else c["reason"]
+    diagram = route_svg(c, ids=False, only=where["route"]) if where else ""
+    why = f"<p class='why-small'>{esc(c['reason'])}</p>" if reason and where and c["reason"] else ""
+    return (f"<article class='drift'><h3><a href='/cases/{esc(c['case'])}#diverge'>{esc(c['case'])}</a>"
+            f"<span class='state {c['status']}'>{STATE_WORD[c['status']]}</span></h3>"
+            f"<p>{esc(text)}</p>{why}{diagram}</article>")
 
 
 def route_families(record: dict[str, Any]) -> str:
