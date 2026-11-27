@@ -2,41 +2,76 @@
 
     tg record     --cases cases/           record every case (or --case NAME) with live tools
     tg check      --cases cases/           replay, judge, write the report; exit 1 if the gate fails
+                  [--rules trajectory-rules.yaml]   rules for every case, under each case's own
     tg calibrate  --cases cases/ --runs 30 measure each case's natural deviation rate on this build
     tg preflight  --cases cases/           compare the tools now with the tools recorded
     tg import-otel trace.jsonl --case NAME --cases cases/   turn a trace into a case
 
 --agent names the agent under test as module:object (default: the sample support desk).
+Exit codes: 0 passed, 1 the gate failed, 2 the check could not run (the message says why).
 """
 
 from __future__ import annotations
 
 import argparse
-import importlib
 import json
 import os
 import sys
 from pathlib import Path
 
-from .gate import DEFAULT_SEQUENCE, calibrate, run_suite
+from .gate import DEFAULT_SEQUENCE, calibrate, case_paths, run_suite
 from .github import upsert_comment, write_step_summary
 from .harness import record_case
 from .otel_import import NotReplayable, read_otlp, to_recording
 from .preflight import affected_cases, diff, load_lock, write_lock
 from .report import comment, summary
+from .rules import RulesError, load_suite
+from .targets import DEFAULT_AGENT, TargetError, build, load, missing_key
 from .viewer import render
 
-DEFAULT_AGENT = "trajectory_gate.sample.target"
+
+class Unready(Exception):
+    """The command cannot run as asked; the message is for the user."""
 
 
 def _target(spec: str):
-    module, _, attr = spec.partition(":")
-    mod = importlib.import_module(module)
-    return getattr(mod, attr) if attr else mod
+    try:
+        return load(spec)
+    except TargetError as exc:
+        raise Unready(str(exc)) from None
+
+
+def _ready_agent(target) -> None:
+    """Stop before any replay when the agent cannot be built or has no key for its model."""
+    try:
+        agent = build(target)
+    except TargetError as exc:
+        raise Unready(str(exc)) from None
+    if (why := missing_key(agent)) is not None:
+        raise Unready(why)
+
+
+def _suite(args: argparse.Namespace) -> dict | None:
+    if not getattr(args, "rules", None):
+        return None
+    try:
+        return load_suite(Path(args.rules))
+    except RulesError as exc:
+        raise Unready(str(exc)) from None
+
+
+def _recordings(cases_dir: Path) -> list[Path]:
+    if not cases_dir.is_dir():
+        raise Unready(f"no cases folder at {cases_dir}: record cases with tg record --cases {cases_dir.as_posix()}, or run tg init")
+    paths = case_paths(cases_dir)
+    if not paths:
+        raise Unready(f"no recordings in {cases_dir}: record cases with tg record --cases {cases_dir.as_posix()}, or run tg init")
+    return paths
 
 
 def cmd_record(args: argparse.Namespace) -> int:
     target = _target(args.agent)
+    _ready_agent(target)
     cases_dir = Path(args.cases)
     cases_dir.mkdir(parents=True, exist_ok=True)
     chosen = [(c, i) for c, i in target.cases() if not args.case or c in args.case]
@@ -55,7 +90,11 @@ def cmd_preflight(args: argparse.Namespace) -> int:
     if locked is None:
         print("no tools.lock.json: run tg record first")
         return 2
-    changes = diff(locked, _target(args.agent).agent().tool_specs)
+    try:
+        agent = build(_target(args.agent))
+    except TargetError as exc:
+        raise Unready(str(exc)) from None
+    changes = diff(locked, agent.tool_specs)
     for c in changes:
         print(f"{c.kind:<12} {c.tool}: {c.detail}")
     breaking = affected_cases(cases_dir, changes)
@@ -69,8 +108,14 @@ def cmd_preflight(args: argparse.Namespace) -> int:
 def cmd_check(args: argparse.Namespace) -> int:
     target = _target(args.agent)
     cases_dir, out = Path(args.cases), Path(args.report_dir)
+    paths = _recordings(cases_dir)
+    unknown = set(args.case or []) - {p.stem for p in paths}
+    if unknown:
+        raise Unready(f"no recording for {', '.join(sorted(unknown))} in {cases_dir}")
+    suite = _suite(args)
+    _ready_agent(target)
     out.mkdir(parents=True, exist_ok=True)
-    result = run_suite(cases_dir, target.agent, alpha=args.alpha, workers=args.workers, only=args.case)
+    result = run_suite(cases_dir, target.agent, alpha=args.alpha, workers=args.workers, only=args.case, suite=suite)
     run_url = None
     if os.environ.get("GITHUB_RUN_ID") and os.environ.get("GITHUB_REPOSITORY"):
         run_url = f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
@@ -90,7 +135,11 @@ def cmd_check(args: argparse.Namespace) -> int:
 
 
 def cmd_calibrate(args: argparse.Namespace) -> int:
-    out = calibrate(Path(args.cases), _target(args.agent).agent, runs=args.runs, workers=args.workers, build=args.build)
+    target = _target(args.agent)
+    _recordings(Path(args.cases))
+    suite = _suite(args)
+    _ready_agent(target)
+    out = calibrate(Path(args.cases), target.agent, runs=args.runs, workers=args.workers, build=args.build, suite=suite)
     for case, b in out.items():
         print(f"{case:<32} {b['deviations']} of {b['runs']} runs deviated")
     return 0
@@ -139,6 +188,7 @@ def main(argv: list[str] | None = None) -> int:
     chk = sub.add_parser("check", help="replay every case and decide")
     common(chk)
     chk.add_argument("--case", action="append", help="only this case (repeatable)")
+    chk.add_argument("--rules", help="a rules file for every case; each case's own <case>.rules.yaml adds to it")
     chk.add_argument("--alpha", type=float, default=DEFAULT_SEQUENCE["alpha"])
     chk.add_argument("--workers", type=int, default=5)
     chk.add_argument("--report-dir", default="tg-report")
@@ -146,6 +196,7 @@ def main(argv: list[str] | None = None) -> int:
     chk.set_defaults(func=cmd_check)
     cal = sub.add_parser("calibrate", help="measure each case's baseline deviation rate")
     common(cal)
+    cal.add_argument("--rules", help="a rules file for every case, as for tg check")
     cal.add_argument("--runs", type=int, default=30)
     cal.add_argument("--workers", type=int, default=5)
     cal.add_argument("--build", default=os.environ.get("GITHUB_SHA", ""))
@@ -169,7 +220,11 @@ def main(argv: list[str] | None = None) -> int:
     imp.add_argument("--trace-id")
     imp.set_defaults(func=cmd_import)
     args = parser.parse_args(argv)
-    return args.func(args)
+    try:
+        return args.func(args)
+    except Unready as exc:
+        print(f"tg {args.command}: {exc}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

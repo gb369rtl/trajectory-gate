@@ -15,6 +15,12 @@ superset comparison and exact arguments.
       request_approval.order_id: {ref: lookup_order.arguments.order_id}
       "*.created_at": {type: datetime}
 
+A suite rules file (`tg check --rules trajectory-rules.yaml`) has the same keys
+and applies to every case. A case's own file adds to it: invariant lists are
+joined, argument and verdict rules are merged field by field with the case's
+winning, and `compare` is the case's if it sets one. The baseline belongs to
+one case, so a suite file may not carry one.
+
 Unknown keys and unknown rule kinds are errors, never silently ignored.
 """
 
@@ -75,11 +81,18 @@ class Rules:
 
     @classmethod
     def load(cls, path: Path) -> Rules:
-        return cls.from_dict(yaml.safe_load(path.read_text(encoding="utf-8")) if path.exists() else None)
+        return cls.from_dict(_read(path))
 
     @classmethod
-    def for_recording(cls, recording_path: Path) -> Rules:
-        return cls.load(recording_path.with_name(recording_path.name.replace(".yaml", ".rules.yaml")))
+    def for_recording(cls, recording_path: Path, suite: dict[str, Any] | None = None) -> Rules:
+        """The case's rules file, on top of the suite's rules if there are any."""
+        own = _read(rules_path(recording_path))
+        if not suite:
+            return cls.from_dict(own)
+        try:
+            return cls.from_dict(merge(suite, own))
+        except RulesError as exc:
+            raise RulesError(f"{rules_path(recording_path).name}: {exc}") from None
 
     def to_dict(self) -> dict[str, Any]:
         d: dict[str, Any] = {"rules": FORMAT, "compare": self.compare}
@@ -140,6 +153,54 @@ class Rules:
                 if before not in tools[:first_after]:
                     found.append(f"{before} must come before {after}")
         return found
+
+
+def rules_path(recording_path: Path) -> Path:
+    return recording_path.with_name(recording_path.name.replace(".yaml", ".rules.yaml"))
+
+
+def _read(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    if data is not None and not isinstance(data, dict):
+        raise RulesError(f"{path.name}: a rules file is a mapping of keys such as compare and must_call")
+    return data
+
+
+def load_suite(path: Path) -> dict[str, Any]:
+    """Read and check a suite rules file; returns its keys for merging into each case."""
+    if not path.exists():
+        raise RulesError(f"no rules file at {path}")
+    data = _read(path) or {}
+    try:
+        Rules.from_dict(data)
+    except RulesError as exc:
+        raise RulesError(f"{path.name}: {exc}") from None
+    if "baseline" in data:
+        raise RulesError(f"{path.name}: a baseline belongs to one case; tg calibrate writes it into cases/<case>.rules.yaml")
+    return data
+
+
+LIST_KEYS = ("must_call", "must_not_call", "order")
+MAP_KEYS = ("arguments", "verdict")
+
+
+def merge(suite: dict[str, Any] | None, case: dict[str, Any] | None) -> dict[str, Any]:
+    """Suite rules with a case's rules on top (see the module docstring)."""
+    suite, case = suite or {}, case or {}
+    out = {**suite, **case}
+    for key in LIST_KEYS:
+        joined: list[Any] = []
+        for item in list(suite.get(key) or []) + list(case.get(key) or []):
+            if item not in joined:
+                joined.append(item)
+        if joined:
+            out[key] = joined
+    for key in MAP_KEYS:
+        if key in suite or key in case:
+            out[key] = {**(suite.get(key) or {}), **(case.get(key) or {})}
+    return out
 
 
 def _check_rule(name: str, rule: Any) -> None:
