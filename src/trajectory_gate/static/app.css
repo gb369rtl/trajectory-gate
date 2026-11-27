@@ -78,6 +78,7 @@ blockquote{margin:0 0 8px;padding:4px 0 4px 12px;border-left:2px solid var(--hai
 .steps summary{cursor:pointer;color:var(--ink-2);font-size:13px}
 .json{font:400 12px/18px var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0 0}
 .error{color:var(--caution)}
+.fault-note{margin:2px 0 0;color:var(--ink-2);font-size:13px}
 .none{color:var(--ink-2)}
 dl.rules{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 24px;margin:0}
 dl.rules dt{color:var(--ink-2);font-weight:600}

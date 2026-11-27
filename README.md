@@ -178,6 +178,23 @@ The recording keeps every user message (`input.user_turns: 2`), tags each model 
 
 [examples/cases-extra](examples/cases-extra) holds two conversations of the sample agent (`trajectory_gate.sample.more` records them). For your own agent, `run()` takes `history=` (the messages so far) and returns them as `.messages`, as `ToolAgent` does; a case with one user message calls plain `run(input, tools)`.
 
+## Tool faults
+
+Recorded tool results never fail, so a replay alone never tests what the agent does when a tool times out, errors or is rate-limited. A case's own rules file can declare faults, and what the agent must then do:
+
+```yaml
+# cases/fault-lookup-timeout.rules.yaml
+faults:
+  - tool: lookup_order
+    call: 1                # the first call to lookup_order in the run
+    fault: timeout         # timeout | rate_limit | error (with an optional message:)
+    then: retry            # retry | report | {hand_off: request_approval}
+```
+
+The fault is served instead of the tool's result, as a tool error the agent sees, both by `tg record` (so the approved route shows the handling, here a second `lookup_order`) and at the same call on every replay; a fault added to a case recorded without it is injected too. `then` is an invariant judged on the model turns after the fault: `retry` calls the same tool again, `report` makes no further tool call and answers, `hand_off` calls the named tool. A broken one fails the case like any invariant: "after the timeout on lookup_order (call 1), the agent must retry lookup_order, but it did not". In the diagram an injected fault is a hollow station crossed out in brown, with the kind of fault under it.
+
+[examples/cases-extra](examples/cases-extra) has two: `fault-lookup-timeout` (the first lookup times out; the agent retries and refunds) and `fault-policy-down` (the policy service answers 503; the agent must change nothing and say so, and `must_not_call: [cancel_order]`).
+
 ## Requirements
 
 - Python 3.15 and [uv](https://docs.astral.sh/uv/), or Docker

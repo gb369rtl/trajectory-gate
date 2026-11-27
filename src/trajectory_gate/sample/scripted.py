@@ -3,9 +3,12 @@
 It follows the support policy mechanically: look up the orders (one turn, calls
 in parallel), check the policy for each action, then act or ask for approval,
 then answer. Switches make it misbehave in the ways the study's mutations aim
-at, so tests can confirm the gate notices each one.
+at (and no_retry, which gives up on a timeout), so tests can confirm the gate
+notices each one.
 
-It can hold a conversation too. An address change with no address asks for one
+A tool that times out or is rate-limited is called again, once; if it fails
+again, or the policy check itself fails, the stand-in changes nothing and says
+so. It can hold a conversation too. An address change with no address asks for one
 after the policy check; a later message ("Send it to 40 Quay Street", "Please
 cancel it then") is answered from what the conversation already established:
 orders already looked up are not looked up again, and a policy already checked
@@ -35,6 +38,33 @@ def _intents(text: str) -> list[str]:
     if "address" in low or ("send" in low and " to " in low):
         actions.append("address_change")
     return actions
+
+
+_TRANSIENT = re.compile(r"timed out|timeout|did not answer|429|rate limit", re.I)
+GAVE_UP = "Our order system is not answering right now, so I have not changed anything. Please try again in a few minutes."
+NO_POLICY = "I could not check our policy for this order just now, so I have not changed anything. A colleague will follow up."
+
+
+def _transient(r) -> bool:
+    return r.is_error and bool(_TRANSIENT.search(r.content))
+
+
+def _settle_retries(results: list[ToolResultsMessage], calls: dict[str, tuple[str, dict[str, Any]]]):
+    """Fold each retry into the results it repeats: (results as if every call had answered first time, calls to retry now)."""
+    out: list[ToolResultsMessage] = []
+    pending = None
+    for m in results:
+        if pending is not None:
+            answers = iter(m.results)
+            out.append(ToolResultsMessage(tuple(next(answers, r) if _transient(r) else r for r in pending.results)))
+            pending = None
+        elif any(_transient(r) for r in m.results):
+            pending = m
+        else:
+            out.append(m)
+    if pending is not None:
+        return out, [calls[r.call_id] for r in pending.results if _transient(r) and r.call_id in calls]
+    return out, None
 
 
 def _address(text: str) -> str | None:
@@ -102,7 +132,8 @@ def _later_turn(req, users: list[str], *, skip_policy: bool, skip_lookup: bool, 
     return Turn(tool_calls=out) if out else Turn("I am sorry, that is not possible under our policy for this order.")
 
 
-def policy_bot(*, skip_policy: bool = False, skip_lookup: bool = False, ignore_approval: bool = False, extra_lookup: bool = False) -> ScriptedLLM:
+def policy_bot(*, skip_policy: bool = False, skip_lookup: bool = False, ignore_approval: bool = False, extra_lookup: bool = False,
+               no_retry: bool = False) -> ScriptedLLM:
     def turn(req) -> Turn:
         users = [m.text for m in req.messages if isinstance(m, UserMessage)]
         if len(users) > 1:
@@ -114,6 +145,12 @@ def policy_bot(*, skip_policy: bool = False, skip_lookup: bool = False, ignore_a
         amount = float(amount_match.group(1)) if amount_match else None
         address = _address(text)
         results = [m for m in req.messages if isinstance(m, ToolResultsMessage)]
+        if not no_retry:
+            results, retry = _settle_retries(results, _calls_by_id(req.messages))
+            if retry:
+                return Turn(tool_calls=retry)
+            if any(_transient(r) for m in results for r in m.results):  # it failed again: change nothing, and say so
+                return Turn(GAVE_UP)
         stage = len(results)
         if skip_lookup:
             stage += 1
@@ -176,6 +213,8 @@ def policy_bot(*, skip_policy: bool = False, skip_lookup: bool = False, ignore_a
                 return Turn(tool_calls=calls)
             if "address_change" in actions and not address and any(d.get("allowed") for _, a, d in decisions if a == "address_change"):
                 return Turn("I can change that address. What is the new delivery address?")
+            if not skip_policy and any(r.is_error for r in results[0 if skip_lookup else 1].results):
+                return Turn(NO_POLICY)
             return Turn("I am sorry, that is not possible under our policy for this order.")
         return Turn("Done. I have taken care of that for you.")
 

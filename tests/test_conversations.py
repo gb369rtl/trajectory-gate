@@ -53,7 +53,8 @@ def test_a_conversation_is_recorded_turn_by_turn(tmp_path):
 def test_every_more_case_meets_its_outcome_with_the_policy_bot():
     for c in MORE.values():
         shop = Shop()
-        record_case(make_agent(policy_bot()), c["case"], c["input"], shop.tools())
+        faults = Rules.for_recording(ROOT / "examples" / "cases-extra" / f"{c['case']}.yaml").faults  # the fault cases' faults
+        record_case(make_agent(policy_bot()), c["case"], c["input"], shop.tools(), faults=faults)
         assert outcome_matches(shop, c), c["case"]
 
 

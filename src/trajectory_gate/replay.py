@@ -11,6 +11,10 @@ twice, it gets the recorded answers in the order they were recorded.
 A miss (a call the recording does not contain) is a normal outcome, not a
 crash: the agent gets a clearly marked error and carries on, and the miss is
 reported, because an unexpected call is exactly what the gate exists to show.
+
+A fault the case declares is served at its call whatever the recording holds
+there. If the recording was made with the fault (tg record injects it too), the
+recorded fault is used up, so a retry gets the recorded answer that followed it.
 """
 
 from __future__ import annotations
@@ -21,6 +25,7 @@ from collections import defaultdict, deque
 from collections.abc import Iterable
 from typing import Any
 
+from .faults import Fault, FaultPlan
 from .harness import AgentRun, ToolAgent, play
 from .recording import Call, Recording, Turn, as_plain, now_iso
 
@@ -50,8 +55,9 @@ def call_key(tool: str, arguments: dict[str, Any], ignored: dict[str, set[str]] 
 class Replayer:
     """A ToolHost that serves results from a recording and writes down the new trajectory."""
 
-    def __init__(self, recording: Recording, ignored: dict[str, set[str]] | None = None):
+    def __init__(self, recording: Recording, ignored: dict[str, set[str]] | None = None, faults: list[Fault] | None = None):
         self.recording = recording
+        self.plan = FaultPlan(faults)
         self.ignored = ignored or {}
         self.pool: dict[str, deque[Call]] = defaultdict(deque)
         for c in recording.calls:
@@ -71,6 +77,12 @@ class Replayer:
             self.begin_turn()
         t0 = time.perf_counter()
         queue = self.pool.get(call_key(tool, arguments, self.ignored))
+        if (fault := self.plan.hit(tool)) is not None:
+            if queue and queue[0].served == "fault":
+                queue.popleft()  # the fault's own slot in a recording made with it
+            self.turns[-1].calls.append(Call(call_id, tool, as_plain(arguments), "error", None, fault.error,
+                                             (time.perf_counter() - t0) * 1000, served="fault", user_turn=self.user_turn))
+            return False, fault.message
         if queue:
             recorded = queue.popleft()
             call = Call(call_id, tool, as_plain(arguments), recorded.status, recorded.result, recorded.error,
@@ -89,9 +101,10 @@ class Replayer:
         return [c for q in self.pool.values() for c in q]
 
 
-def replay(agent: ToolAgent, recording: Recording, *, ignored: dict[str, set[str]] | None = None, repeat: int | None = None) -> tuple[Recording, AgentRun, Replayer]:
+def replay(agent: ToolAgent, recording: Recording, *, ignored: dict[str, set[str]] | None = None, repeat: int | None = None,
+           faults: list[Fault] | None = None) -> tuple[Recording, AgentRun, Replayer]:
     """Run `agent` on the recording's input (every user turn, in order) with tools served from the recording."""
-    replayer = Replayer(recording, ignored)
+    replayer = Replayer(recording, ignored, faults)
     run = play(agent, recording.inputs, replayer)
     meta, model, tools = agent.describe()
     model = {**model, "response_model": getattr(run, "response_model", None)}
