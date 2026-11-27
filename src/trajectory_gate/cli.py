@@ -89,10 +89,20 @@ def cmd_record(args: argparse.Namespace) -> int:
     for case, text in chosen:
         rec = record_case(target.agent(), case, text, target.live_tools())
         rec.save(cases_dir / f"{case}.yaml")
-        print(f"{case:<32} {' -> '.join(rec.tool_sequence) or '(no tool calls)'}")
+        print(f"{case:<32} {route_line(rec) or '(no tool calls)'}")
     write_lock(cases_dir, target.agent().tool_specs)
     print(f"{len(chosen)} case(s) recorded in {cases_dir}; review them, then commit them as approved")
     return 0
+
+
+def route_line(rec) -> str:
+    """lookup_order -> check_policy | update_address, with | where the user spoke again in a conversation."""
+    out = []
+    for i, call in enumerate(rec.calls):
+        if i and call.user_turn != rec.calls[i - 1].user_turn:
+            out.append("|")
+        out.append(call.tool)
+    return " -> ".join(out).replace(" -> | -> ", " | ")
 
 
 def cmd_preflight(args: argparse.Namespace) -> int:
@@ -249,7 +259,7 @@ def cmd_import(args: argparse.Namespace) -> int:
         print(f"cannot import: {exc}")
         return 2
     path = rec.save(Path(args.cases) / f"{args.case}.yaml")
-    print(f"{path}: {' -> '.join(rec.tool_sequence)}")
+    print(f"{path}: {route_line(rec)}")
     return 0
 
 

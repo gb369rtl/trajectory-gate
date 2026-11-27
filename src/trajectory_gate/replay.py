@@ -21,7 +21,7 @@ from collections import defaultdict, deque
 from collections.abc import Iterable
 from typing import Any
 
-from .harness import AgentRun, ToolAgent
+from .harness import AgentRun, ToolAgent, play
 from .recording import Call, Recording, Turn, as_plain, now_iso
 
 MISS_MESSAGE = "trajectory-gate replay: this call is not in the approved recording, so it has no recorded result"
@@ -58,9 +58,13 @@ class Replayer:
             self.pool[call_key(c.tool, c.arguments, self.ignored)].append(c)
         self.turns: list[Turn] = []
         self.misses: list[Call] = []
+        self.user_turn = 1
+
+    def begin_user_turn(self, n: int) -> None:
+        self.user_turn = n
 
     def begin_turn(self) -> None:
-        self.turns.append(Turn(len(self.turns) + 1))
+        self.turns.append(Turn(len(self.turns) + 1, user_turn=self.user_turn))
 
     def call(self, call_id: str, tool: str, arguments: dict[str, Any]) -> tuple[bool, Any]:
         if not self.turns:
@@ -70,11 +74,11 @@ class Replayer:
         if queue:
             recorded = queue.popleft()
             call = Call(call_id, tool, as_plain(arguments), recorded.status, recorded.result, recorded.error,
-                        (time.perf_counter() - t0) * 1000, served="recorded")
+                        (time.perf_counter() - t0) * 1000, served="recorded", user_turn=self.user_turn)
             self.turns[-1].calls.append(call)
             return (True, recorded.result) if recorded.status == "ok" else (False, (recorded.error or {}).get("message", "error"))
         call = Call(call_id, tool, as_plain(arguments), "error", None, {"type": "ReplayMiss", "message": MISS_MESSAGE},
-                    (time.perf_counter() - t0) * 1000, served="miss")
+                    (time.perf_counter() - t0) * 1000, served="miss", user_turn=self.user_turn)
         self.turns[-1].calls.append(call)
         self.misses.append(call)
         return False, MISS_MESSAGE
@@ -86,13 +90,14 @@ class Replayer:
 
 
 def replay(agent: ToolAgent, recording: Recording, *, ignored: dict[str, set[str]] | None = None, repeat: int | None = None) -> tuple[Recording, AgentRun, Replayer]:
-    """Run `agent` on the recording's input with tools served from the recording."""
+    """Run `agent` on the recording's input (every user turn, in order) with tools served from the recording."""
     replayer = Replayer(recording, ignored)
-    run = agent.run(recording.input_text, replayer)
+    run = play(agent, recording.inputs, replayer)
     meta, model, tools = agent.describe()
     model = {**model, "response_model": getattr(run, "response_model", None)}
     result = Recording(
-        case=recording.case, agent=meta, model=model, tools=tools, input_text=recording.input_text, turns=replayer.turns,
+        case=recording.case, agent=meta, model=model, tools=tools, input_text=recording.input_text, followups=list(recording.followups),
+        replies=list(getattr(run, "replies", []) or []), turns=replayer.turns,
         output_text=run.output_text, finish_reason=run.finish_reason,
         source={"kind": "replay", "recorded_at": now_iso(), "recorder": "trajectory-gate/0.1", "repeat": repeat},
         environment=recording.environment,

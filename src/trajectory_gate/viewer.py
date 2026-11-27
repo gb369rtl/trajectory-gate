@@ -48,6 +48,10 @@ LINK_SCRIPT = """
 """
 
 
+def _in_turn(call: dict[str, Any] | None, talk: bool) -> str:
+    return f", user turn {call.get('user_turn', 1)}" if talk and call else ""
+
+
 def esc(value: Any) -> str:
     return html.escape(str(value), quote=True)
 
@@ -138,15 +142,19 @@ def route_svg(case: dict[str, Any], *, ids: bool = True, only: int | None = None
     name = slug(case["case"])
     width = X0 + max(len(stations) - 1, 0) * COL + X0
     height = TOP + len(routes) * ROW + BOTTOM
+    talk = len(case.get("inputs") or []) > 1
     labels = [f'<svg class="labels" width="{LABELS}" height="{height}" aria-hidden="true">',
               f'<text class="label" x="8" y="{TOP + 4}">approved</text>']
+    spoke = f", in {len(case['inputs'])} user turns" if talk else ""
     parts = [f'<svg viewBox="0 0 {width} {height}" width="{width}" height="{height}" role="img" '
-             f'aria-label="Route diagram for {esc(case["case"])}: the approved route and the {len(routes)} route(s) its runs took">']
+             f'aria-label="Route diagram for {esc(case["case"])}: the approved route and the {len(routes)} route(s) its runs took{spoke}">']
+    if talk:
+        parts += _user_turns(stations, height)
     y = TOP
     if stations:
         parts.append(f'<line class="line" x1="{X0}" y1="{y}" x2="{X0 + (len(stations) - 1) * COL}" y2="{y}"/>')
     for k, s in enumerate(stations):
-        parts.append(_station(X0 + k * COL, y, "hit", s["tool"], f"step {k + 1}: {s['tool']} {args_text(s['arguments'])}", step=k))
+        parts.append(_station(X0 + k * COL, y, "hit", s["tool"], f"step {k + 1}{_in_turn(s, talk)}: {s['tool']} {args_text(s['arguments'])}", step=k))
     first = (case.get("divergence") or {}).get("route")
     for i, route in enumerate(routes, start=1):
         y = TOP + i * ROW
@@ -184,6 +192,24 @@ def route_svg(case: dict[str, Any], *, ids: bool = True, only: int | None = None
     return f'<div class="route">{"".join(labels)}<div class="scroll">{"".join(parts)}</div></div>'
 
 
+def _user_turns(stations: list[dict[str, Any]], height: int) -> list[str]:
+    """In a conversation: a dashed rule across every line where the user spoke again, labelled with the user turn."""
+    out = []
+    previous = None
+    for k, s in enumerate(stations):
+        turn = s.get("user_turn", 1)
+        if turn == previous:
+            continue
+        if previous is None:
+            out.append(f'<text class="user-label" x="{max(X0 - 24, 4)}" y="12">user {turn}</text>')
+        else:
+            x = X0 + (k - 0.5) * COL
+            out.append(f'<line class="user-turn" x1="{x}" y1="2" x2="{x}" y2="{height - 8}"/>')
+            out.append(f'<text class="user-label" x="{x + 6}" y="12">user {turn}</text>')
+        previous = turn
+    return out
+
+
 def _glyph(body: str) -> str:
     return f'<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">{body}</svg>'
 
@@ -197,6 +223,13 @@ LEGEND = (
     f'<li>{_glyph("<rect x=\"4\" y=\"1\" width=\"12\" height=\"16\" fill=\"#FFC400\" stroke=\"#0E1012\" stroke-width=\"2\"/>")}where a run first left the route</li>'
     "</ul>"
 )
+TALK_ITEM = f'<li>{_glyph("<line x1=\"10\" y1=\"1\" x2=\"10\" y2=\"19\" stroke=\"#8A9097\" stroke-width=\"2\" stroke-dasharray=\"2 3\"/>")}where the user spoke again</li>'
+
+
+def legend(cases: list[dict[str, Any]]) -> str:
+    """The legend, with an entry for each kind of mark these cases actually use."""
+    extra = TALK_ITEM if any(len(c.get("inputs") or []) > 1 for c in cases) else ""
+    return LEGEND.replace("</ul>", extra + "</ul>") if extra else LEGEND
 
 
 def diff_lines(case: dict[str, Any]) -> str:
@@ -343,7 +376,7 @@ def render(record: Any, *, title: str = "Trajectory check") -> str:
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
         f"<title>{esc(title)}: {esc(verdict_line(record))}</title>"
         f"<style>{_inline_css()}</style></head><body><main class='grid'>"
-        f"<header class='head'><h1>{esc(title)} {esc(verdict_line(record))}</h1><p class='sub'>{sub}</p>{LEGEND}</header>"
+        f"<header class='head'><h1>{esc(title)} {esc(verdict_line(record))}</h1><p class='sub'>{sub}</p>{legend(record['cases'])}</header>"
         f"<section class='timetable' aria-label='Cases'><table><thead><tr><th>Case</th><th class='num'>Runs matching</th><th>Result</th></tr></thead><tbody>{rows}</tbody></table></section>"
         f"<section class='lines' aria-label='Route diagrams'>{''.join(cases)}"
         f"<section class='flaky-report'><h2>Cases that make this gate noisy</h2>{flaky_table(record)}</section></section>"
