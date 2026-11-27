@@ -34,7 +34,7 @@ def model_spec() -> str:
 def agent() -> ToolAgent:
     spec = model_spec()
     llm = policy_bot() if spec == "policy-bot" else make_llm(spec)
-    return make_agent(llm, effort=os.environ.get("TG_EFFORT", "low"), build=os.environ.get("GITHUB_SHA", ""))
+    return make_agent(llm, effort=os.environ.get("TG_EFFORT") or "low", build=os.environ.get("GITHUB_SHA", ""))
 
 
 def live_tools() -> LiveTools:

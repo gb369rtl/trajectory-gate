@@ -1,0 +1,23 @@
+# The viewer over the bundled examples on http://127.0.0.1:8070/, with no key:
+#   docker compose up --build
+# It opens on a real check report: the sample support desk with its "check the policy"
+# rule deleted (examples/reports/drifted-build), checked against the approved recordings
+# in examples/cases-offline. "Run check" replays the unchanged sample agent; with no key
+# that is the rule-based stand-in, and every page says so.
+# Keys and settings come from your shell (see .env.example); nothing is written into a file.
+services:
+  trajectory-gate:
+    build: .
+    image: trajectory-gate:dev
+    command: ["serve", "--host", "0.0.0.0", "--port", "8070",
+              "--cases", "examples/cases-offline", "--report-dir", "examples/reports/drifted-build"]
+    ports:
+      - "127.0.0.1:8070:8070"
+    environment:
+      TG_MODEL: ${TG_MODEL:-}
+      TG_EFFORT: ${TG_EFFORT:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+    restart: unless-stopped
