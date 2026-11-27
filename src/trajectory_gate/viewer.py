@@ -215,6 +215,9 @@ STATE_GLYPH = {"pass": "■", "fail": "□", "inconclusive": "◧", "error": "�
 STATE_ORDER = {"fail": 0, "error": 0, "inconclusive": 1, "pass": 2}
 
 
+QUARANTINE_TAG = ' <span class="tag">quarantined</span>'
+
+
 def result_word(status: str) -> str:
     return f"{STATE_GLYPH.get(status, '·')} {STATE_WORD.get(status, status)}"
 
@@ -234,6 +237,45 @@ def verdict_line(record: dict[str, Any]) -> str:
         return f"inconclusive: {undecided} of {c['cases']} cases could not be told apart from their baselines"
     also = f", {undecided} inconclusive" if undecided else ""
     return f"failed: {c['failed']} of {c['cases']} cases drifted{also}"
+
+
+def flaky_table(record: dict[str, Any], *, link: str = "#case-") -> str:
+    """The flaky-case report as HTML: why each case is listed, its baseline and its recent verdicts."""
+    from .flaky import statuses_text
+
+    flaky = record.get("flaky")
+    if not flaky:
+        return "<p>This report was written before flaky cases were tracked. Run the check again to see them.</p>"
+    parts = []
+    if flaky["cases"]:
+        rows = []
+        for f in flaky["cases"]:
+            b, r = f["baseline"], f["recent"]
+            href = f"{link}{esc(slug(f['case']) if link.startswith('#') else f['case'])}"
+            tag = QUARANTINE_TAG if f.get("quarantined") else ""
+            base = f"{b['deviations']} of {b['runs']}" if b else "none"
+            rows.append(f'<tr><td class="case"><a href="{href}">{esc(f["case"])}</a>{tag}</td><td>{esc("; ".join(f["why"]))}</td>'
+                        f'<td class="num">{esc(base)}</td>'
+                        f'<td class="mono" aria-label="{esc(", ".join(r["statuses"]))}">{esc(statuses_text(r["statuses"]))}</td>'
+                        f'<td class="num">{r["deviations"]} of {r["runs"]}</td></tr>')
+        parts.append(f"<p>Over the last {flaky['checks']} check(s) of this agent and model, oldest first.</p>"
+                     "<div class='table-scroll'><table class='flaky'><thead><tr><th scope='col'>Case</th><th scope='col'>Why it is listed</th>"
+                     "<th scope='col' class='num'>Baseline</th><th scope='col'>Last checks</th><th scope='col' class='num'>Runs deviated</th></tr></thead>"
+                     f"<tbody>{''.join(rows)}</tbody></table></div>")
+    else:
+        parts.append(f"<p>No case changed its verdict over the last {flaky['checks']} check(s), and no baseline is at or above "
+                     f"{flaky['high_baseline']:.0%}.</p>")
+    if flaky["quarantined"]:
+        items = "".join(f"<li><span class='mono'>{esc(q['case'])}</span>: {esc(q['reason'])} (this run: {esc(STATE_WORD.get(q['status'], q['status']))})</li>"
+                        for q in flaky["quarantined"])
+        parts.append(f"<h3>Quarantined</h3><p>They run and are reported, but do not decide the check.</p><ul class='why'>{items}</ul>")
+    if flaky["no_baseline"]:
+        names = ", ".join(f"<span class='mono'>{esc(n)}</span>" for n in flaky["no_baseline"])
+        parts.append(f"<h3>No baseline</h3><p>Any deviation fails these {len(flaky['no_baseline'])} case(s), the strictest setting: {names}. "
+                     f"Measure their natural variation on main with <code>tg calibrate --cases {esc(record.get('cases_dir') or 'cases')} --runs 30</code>.</p>")
+    parts.append("<p class='after'>To take a case out of the gate while it is fixed, add <code>verdict: {quarantine: \"why\"}</code> "
+                 "to its rules file. The change is reviewed like any other.</p>")
+    return "".join(parts)
 
 
 def ordered(record: dict[str, Any]) -> list[dict[str, Any]]:
@@ -271,7 +313,7 @@ def render(record: Any, *, title: str = "Trajectory check") -> str:
     rows = "".join(
         f'<tr><td class="case"><a href="#case-{esc(slug(v["case"]))}">{esc(v["case"])}</a></td>'
         f'<td class="num">{v["repeats"] - v["deviations"]} of {v["repeats"]}</td>'
-        f'<td class="result {v["status"]}">{result_word(v["status"])}</td></tr>'
+        f'<td class="result {v["status"]}">{result_word(v["status"])}{QUARANTINE_TAG if v.get("quarantined") else ""}</td></tr>'
         for v in ordered(record)
     )
     cases = []
@@ -296,6 +338,7 @@ def render(record: Any, *, title: str = "Trajectory check") -> str:
         f"<style>{_inline_css()}</style></head><body><main class='grid'>"
         f"<header class='head'><h1>{esc(title)} {esc(verdict_line(record))}</h1><p class='sub'>{sub}</p>{LEGEND}</header>"
         f"<section class='timetable' aria-label='Cases'><table><thead><tr><th>Case</th><th class='num'>Runs matching</th><th>Result</th></tr></thead><tbody>{rows}</tbody></table></section>"
-        f"<section class='lines' aria-label='Route diagrams'>{''.join(cases)}</section>"
+        f"<section class='lines' aria-label='Route diagrams'>{''.join(cases)}"
+        f"<section class='flaky-report'><h2>Cases that make this gate noisy</h2>{flaky_table(record)}</section></section>"
         f"</main><script>{LINK_SCRIPT}</script></body></html>"
     )

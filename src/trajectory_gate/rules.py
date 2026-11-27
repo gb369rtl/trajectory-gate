@@ -73,6 +73,9 @@ class Rules:
             raise RulesError(f"unknown compare mode {mode!r}")
         for name, rule in (d.get("arguments") or {}).items():
             _check_rule(name, rule)
+        quarantine = (d.get("verdict") or {}).get("quarantine")
+        if quarantine is not None and (not isinstance(quarantine, str) or not quarantine.strip()):
+            raise RulesError("verdict.quarantine is the reason the case is out of the gate, as text")
         order = [tuple(pair) for pair in d.get("order") or []]
         if any(len(p) != 2 for p in order):
             raise RulesError("each order entry is [before, after]")
@@ -179,6 +182,8 @@ def load_suite(path: Path) -> dict[str, Any]:
         raise RulesError(f"{path.name}: {exc}") from None
     if "baseline" in data:
         raise RulesError(f"{path.name}: a baseline belongs to one case; tg calibrate writes it into cases/<case>.rules.yaml")
+    if "quarantine" in (data.get("verdict") or {}):
+        raise RulesError(f"{path.name}: a quarantine belongs to one case; put it in cases/<case>.rules.yaml")
     return data
 
 

@@ -61,9 +61,10 @@ Keys come only from the environment; nothing reads or writes a key file, and no 
 | `tg serve` | `--cases DIR` (default `cases`), `--report-dir DIR` (`tg-report`), `--rules FILE`, `--agent MODULE`, `--host` (`127.0.0.1`), `--port` (`8070`), `--workers` (5) |
 | `tg check` | `--cases`, `--rules`, `--agent`, `--case NAME` (repeatable), `--report-dir` (`tg-report`), `--alpha` (0.01), `--workers`, `--comment`. Exit 0 passed, 1 failed, 2 could not run, 3 inconclusive |
 | `tg init` | `--dir`, `--cases`, `--rules`, `--workflow`, `--agent`, `--model`, `--action` |
+| `tg flaky` | `--report-dir` (`tg-report`), `--window` (5 checks), `--json`: the flaky-case report, with no replays |
 | `tg record`, `tg calibrate`, `tg preflight`, `tg import-otel`, `tg study` | see `tg <command> --help` |
 
-`tg check` writes `comment.md` (the PR comment), `summary.json`, `check.json` (every route the runs took and where each left the approved one; `tg serve` reads it) and `report.html` (one self-contained file, fonts included).
+`tg check` writes `comment.md` (the PR comment), `summary.json`, `check.json` (every route the runs took and where each left the approved one; `tg serve` reads it) and `report.html` (one self-contained file, fonts included), and adds a line to `history.jsonl` (each case's verdict and counts, the last 200 checks), which the flaky-case report reads.
 
 ## Running on a remote server
 
@@ -99,6 +100,7 @@ ssh -L 8070:127.0.0.1:8070 user@host
 | `comment` | Post the verdict as one PR comment, updated in place | `true` |
 | `python-version` | Python for tg (3.15 or later) | `3.15` |
 | `artifact-name` | Name of the uploaded report | `trajectory-gate-report` |
+| `history` | Carry `history.jsonl` between runs in the Actions cache, so the flaky-case report compares recent checks; a pull request starts from its base branch's history | `true` |
 | `inconclusive` | What an inconclusive verdict does to the job: `warn` passes it with a warning, `fail` fails it | `warn` |
 
 Outputs: `passed`, `verdict` (`passed`, `failed`, `inconclusive` or `not-run`), `exit-code` (0 passed, 1 the gate failed, 2 the check could not run, 3 inconclusive) and `report-path`. A failure to install or start tg is reported as "could not run", never as drift.
@@ -119,6 +121,7 @@ For your own agent, build an image `FROM trajectory-gate:dev` and add its depend
 - **The PR comment and job summary**: one line (passed, or how many cases drifted), a table of cases (runs matching, which rule decided, result), and for each failed case the approved route above the runs that drifted, with a skipped step as a dotted gap, an extra call marked `+` and changed arguments marked `*`; then the command that re-records the case if the change is intended.
 - **The report and `tg serve`**: each case is a line diagram. The approved route is the top line; below it is one line per distinct route the runs took, labelled with its runs ("runs 1–5"). A filled station is a call made as approved, a hollow station with a broken line is a skipped step, a station on a spur below the line is an extra call, a yellow station cased in black is a call with different arguments, and a yellow signal stands over the station where a run first left the route. Hovering or focusing a station highlights the same step on every line.
 - **Three verdicts.** ■ passed, □ failed, and ◧ inconclusive: the case deviated more than its baseline, but too little to call a regression with the runs allowed (for a case calibrated at 0 deviations in 30, that is 4 deviations in 30 runs on its own, or 4 to 5 when Holm's correction spreads alpha over 30 cases). An inconclusive case does not fail the check; the check as a whole is inconclusive (exit code 3) when nothing failed and at least one case was undecided, and the comment says which cases and what would decide them: more runs, looser rules for that case, or a new baseline. `verdict: {sequence: {margin: 0.2, beta: 0.1}}` in a rules file sets the rise a pass must rule out and how sure it must be.
+- **Flaky cases.** A case is listed when its verdict changed over the last five checks of the same agent and model, or when its own baseline is high (10% or more of the approved build's runs deviate), with its baseline, its recent verdicts (■ □ ◧, oldest first) and how many of its recent runs deviated. Cases with no baseline are listed apart, because any deviation fails them. The list is folded into the PR comment, is a section of the report, a page of `tg serve` (`/flaky`) and `tg flaky` on the command line. To take a case out of the gate on purpose, add `verdict: {quarantine: "why"}` to its rules file: it still runs and is reported, marked quarantined, but does not decide the check.
 - **A failing case** opens at that point: a sentence such as "Runs 1–5 left the approved route at step 2: check_policy was skipped.", the approved and replayed call as `−` and `+` lines, then the recording with each argument marked ■ must match exactly, □ may vary within its rule, or – ignored, and the rules in effect.
 
 ## How it works
@@ -144,6 +147,7 @@ arguments:
   request_approval.order_id: {ref: lookup_order.arguments.order_id}   # the value must come from the lookup
   "*.created_at": {type: datetime}
 baseline: {runs: 30, deviations: 1, measured_on: git:3f2c1ab}         # written by tg calibrate
+# verdict: {quarantine: "flaky since the prompt rewrite, see #212"}   # in one case's file: runs, is reported, does not decide
 ```
 
 | Mode | Passes when |

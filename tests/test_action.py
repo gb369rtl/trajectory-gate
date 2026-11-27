@@ -31,7 +31,7 @@ def test_the_action_is_composite_with_the_inputs_a_team_sets():
     assert ACTION["runs"]["using"] == "composite"
     assert set(ACTION["inputs"]) >= {"cases", "rules", "model", "agent", "report-path", "comment"}
     uses = [s["uses"] for s in ACTION["runs"]["steps"] if "uses" in s]
-    assert uses == ["astral-sh/setup-uv@v10.4.0", "actions/upload-artifact@v7"]
+    assert uses == ["astral-sh/setup-uv@v10.4.0", "actions/cache/restore@v6", "actions/cache/save@v6", "actions/upload-artifact@v7"]
     upload = next(s for s in ACTION["runs"]["steps"] if s.get("uses", "").startswith("actions/upload-artifact"))
     assert upload["if"].startswith("always()") and upload["with"]["path"] == "${{ inputs.report-path }}"
     # No ${{ }} inside a script: inputs reach the shell only through env, so they cannot inject commands.
@@ -174,3 +174,14 @@ def test_a_workflow_can_treat_inconclusive_as_a_failure(runner, tmp_path):
     r = runner({"model": "policy-bot", "agent": "wobbly_gate", "inconclusive": "fail"})
     assert r["outputs"]["exit-code"] == "3"
     assert r["fail"].returncode == 1 and "::error title=Trajectory check inconclusive::" in r["fail"].stdout
+
+
+def test_the_history_rides_in_the_cache_between_runs():
+    restore = next(s for s in ACTION["runs"]["steps"] if s.get("uses", "").startswith("actions/cache/restore"))
+    save = next(s for s in ACTION["runs"]["steps"] if s.get("uses", "").startswith("actions/cache/save"))
+    order = [s.get("id") or s["name"] for s in ACTION["runs"]["steps"]]
+    assert order.index(restore["name"]) < order.index("check") < order.index(save["name"])
+    assert restore["with"]["path"] == save["with"]["path"] == "${{ inputs.report-path }}/history.jsonl"
+    # A pull request with no history of its own starts from its base branch's (the nightly run on main writes it).
+    assert "trajectory-gate-history-${{ github.base_ref }}-" in restore["with"]["restore-keys"]
+    assert save["if"].startswith("always()") and "exit-code != '2'" in save["if"]
