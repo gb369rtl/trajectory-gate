@@ -67,3 +67,12 @@ def missing_key(agent: Any) -> str | None:
     names = " or ".join(KEY_VARS[provider])
     return (f"No key for {provider}: set {names}, or choose another provider with TG_MODEL=provider:model. "
             "To try the gate without a key, TG_MODEL=policy-bot runs the sample agent's rule-based stand-in.")
+
+
+def check_meta(spec: str, target: Any, cases_dir: Any, rules_file: str | None, started_at: str) -> dict[str, Any]:
+    """What a check record says about what was checked."""
+    return {
+        "agent": spec, "agent_description": getattr(target, "DESCRIPTION", None), "model": model_info(build(target)),
+        "cases_dir": str(cases_dir), "rules_file": rules_file, "build": os.environ.get("GITHUB_SHA") or None,
+        "started_at": started_at,
+    }

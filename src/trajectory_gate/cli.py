@@ -24,10 +24,10 @@ from .github import upsert_comment, write_step_summary
 from .harness import record_case
 from .otel_import import NotReplayable, read_otlp, to_recording
 from .preflight import affected_cases, diff, load_lock, write_lock
-from .report import comment, summary
+from .recording import now_iso
+from .report import write_report
 from .rules import RulesError, load_suite
-from .targets import DEFAULT_AGENT, TargetError, build, load, missing_key
-from .viewer import render
+from .targets import DEFAULT_AGENT, TargetError, build, check_meta, load, missing_key
 
 
 class Unready(Exception):
@@ -114,15 +114,13 @@ def cmd_check(args: argparse.Namespace) -> int:
         raise Unready(f"no recording for {', '.join(sorted(unknown))} in {cases_dir}")
     suite = _suite(args)
     _ready_agent(target)
-    out.mkdir(parents=True, exist_ok=True)
+    started = now_iso()
     result = run_suite(cases_dir, target.agent, alpha=args.alpha, workers=args.workers, only=args.case, suite=suite)
     run_url = None
     if os.environ.get("GITHUB_RUN_ID") and os.environ.get("GITHUB_REPOSITORY"):
         run_url = f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
-    body = comment(result, rerecord=f"uv run tg record --cases {cases_dir.as_posix()} --case <case>", details_url=run_url)
-    (out / "comment.md").write_text(body, encoding="utf-8", newline="\n")
-    (out / "summary.json").write_text(json.dumps(summary(result), indent=2), encoding="utf-8")
-    (out / "report.html").write_text(render(result), encoding="utf-8", newline="\n")
+    body = write_report(result, out, rerecord=f"uv run tg record --cases {cases_dir.as_posix()} --case <case>", details_url=run_url,
+                        **check_meta(args.agent, target, cases_dir, args.rules, started))
     write_step_summary(body)
     if args.comment:
         repo, pr, token = os.environ.get("GITHUB_REPOSITORY"), os.environ.get("TG_PR_NUMBER"), os.environ.get("GITHUB_TOKEN")

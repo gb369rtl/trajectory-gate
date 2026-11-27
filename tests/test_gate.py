@@ -84,3 +84,11 @@ def test_calibrate_writes_the_baseline(tmp_path):
     assert out == {"cancel-placed": {"runs": 8, "deviations": 2, "measured_on": "git:abc"}}
     written = yaml.safe_load((tmp_path / "cancel-placed.rules.yaml").read_text(encoding="utf-8"))
     assert written["baseline"]["deviations"] == 2 and written["rules"] == "trajectory-rules/v1"
+
+
+def test_without_a_baseline_one_deviation_decides_and_no_runs_are_added(tmp_path):
+    setup_cases(tmp_path, ["refund-over-limit"], "rules: trajectory-rules/v1\ncompare: superset\n")
+    result = run_suite(tmp_path, flaky(5, skip_lookup=True))
+    v = result.verdicts[0]
+    assert v.status == "fail" and v.repeats == 5 and v.deviations == 1  # escalating could not change the verdict
+    assert "no baseline measured" in v.reason

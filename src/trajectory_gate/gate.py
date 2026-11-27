@@ -114,8 +114,9 @@ def run_case(path: Path, factory: AgentFactory, *, workers: int = 5, suite: dict
     results = _replay_many(factory, rec, rules, planned, 1, workers, stop)
     deviations = sum(not r.comparison.passed for _, r, _ in results)
     broken = any(r.violations for _, r, _ in results)
-    # An invariant break already decides the case, so no more paid runs are spent on it.
-    if not pass_when and deviations and not broken and planned < int(seq["max_repeats"]):
+    # An invariant break already decides the case, and so does any deviation when no
+    # baseline was measured (the rate to beat is zero), so no more paid runs are spent on it.
+    if not pass_when and deviations and not broken and rules.baseline and planned < int(seq["max_repeats"]):
         results += _replay_many(factory, rec, rules, int(seq["max_repeats"]) - planned, planned + 1, workers, stop)
         deviations = sum(not r.comparison.passed for _, r, _ in results)
 
@@ -134,7 +135,10 @@ def run_case(path: Path, factory: AgentFactory, *, workers: int = 5, suite: dict
     elif deviations:
         p0 = verdict.baseline if verdict.baseline is not None else 0.0
         verdict.p_value = binomial_tail(deviations, n, p0) if p0 > 0 else 0.0
-        verdict.reason = f"{deviations} of {n} runs deviated; baseline rate {p0:.3f}"
+        if verdict.baseline is None:
+            verdict.reason = f"{deviations} of {n} runs deviated; with no baseline measured (tg calibrate), any deviation counts"
+        else:
+            verdict.reason = f"{deviations} of {n} runs deviated; baseline rate {p0:.3f}"
     return verdict
 
 
@@ -160,7 +164,8 @@ def holm(verdicts: list[CaseVerdict], alpha: float) -> None:
         threshold = alpha / max(m - rank, 1)
         if v.p_value <= threshold:
             v.status = "fail"
-            v.reason += f"; p = {v.p_value:.4g} at or below the Holm threshold {threshold:.4g}"
+            if v.baseline is not None:
+                v.reason += f"; p = {v.p_value:.4g} at or below the Holm threshold {threshold:.4g}"
         else:
             break
 

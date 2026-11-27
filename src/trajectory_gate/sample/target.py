@@ -5,6 +5,7 @@ ToolAgent, and for recording `live_tools()` and `cases()`.
 
 The model comes from TG_MODEL (or LLM_MODEL), as provider:model. TG_MODEL=policy-bot
 uses the rule-based stand-in, so the whole gate can be tried without a key.
+`tg serve` calls use_stand_in() when no key is set, and says so on every page.
 """
 
 from __future__ import annotations
@@ -16,9 +17,22 @@ from ..llm import default_spec, make_llm
 from .scripted import policy_bot
 from .support import Shop, load_cases, make_agent
 
+DESCRIPTION = "the sample support desk, unchanged"
+_stand_in = False
+
+
+def use_stand_in() -> None:
+    """Run on the rule-based stand-in from now on, whatever TG_MODEL says."""
+    global _stand_in
+    _stand_in = True
+
+
+def model_spec() -> str:
+    return "policy-bot" if _stand_in else (os.environ.get("TG_MODEL") or default_spec())
+
 
 def agent() -> ToolAgent:
-    spec = os.environ.get("TG_MODEL") or default_spec()
+    spec = model_spec()
     llm = policy_bot() if spec == "policy-bot" else make_llm(spec)
     return make_agent(llm, effort=os.environ.get("TG_EFFORT", "low"), build=os.environ.get("GITHUB_SHA", ""))
 

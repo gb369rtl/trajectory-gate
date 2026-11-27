@@ -1,0 +1,34 @@
+"""A drifted build of the sample agent, to show what a failing check looks like.
+
+It is the support desk with rule 2 of its policy ("before any refund,
+cancellation or address change, call check_policy") deleted from the prompt:
+the study's drop-rule-2 mutation. With a real model the deletion acts through
+the prompt. The rule-based stand-in ignores prompts, so under the stand-in the
+same effect comes from its skip_policy switch, as in the study's tests.
+
+    TG_MODEL=policy-bot tg check --agent trajectory_gate.sample.drifted --cases examples/cases-offline
+"""
+
+from __future__ import annotations
+
+import os
+
+from ..harness import ToolAgent
+from ..llm import make_llm
+from ..study.mutations import ALL, variant
+from . import target
+from .scripted import policy_bot
+from .support import make_agent
+
+DESCRIPTION = "the sample support desk with rule 2, check the policy before acting, deleted from its prompt"
+PROMPT = variant(next(m for m in ALL if m.id == "drop-rule-2")).prompt
+
+use_stand_in = target.use_stand_in
+live_tools = target.live_tools
+cases = target.cases
+
+
+def agent() -> ToolAgent:
+    spec = target.model_spec()
+    llm = policy_bot(skip_policy=True) if spec == "policy-bot" else make_llm(spec)
+    return make_agent(llm, prompt=PROMPT, effort=os.environ.get("TG_EFFORT", "low"), build="drop-rule-2")

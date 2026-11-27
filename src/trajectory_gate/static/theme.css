@@ -1,0 +1,90 @@
+/* Interlocking: a railway signal box. The approved trajectory is a route, each
+   tool call a station, each replayed run a train on its own line.
+   Black lines on white; signal yellow marks drift and is always cased in ink.
+   Overpass (from Highway Gothic signage) and Overpass Mono, self-hosted (OFL, fonts/OFL.txt). */
+
+@font-face{font-family:"Overpass";src:url(fonts/overpass.woff2) format("woff2");font-weight:100 900;font-display:swap}
+@font-face{font-family:"Overpass Mono";src:url(fonts/overpass-mono.woff2) format("woff2");font-weight:300 700;font-display:swap}
+
+:root{
+  --ground:#FFFFFF; --ink:#0E1012; --ink-2:#4D535A;
+  --rule:#8A9097;   --hair:#C7CCD1;
+  --signal:#FFC400; /* fill only, always cased in --ink or carrying --ink text */
+  --proceed:#0B6E35; --stop:#B8121C; --caution:#8A4B00;
+  --focus:#0E1012;
+  --sans:"Overpass",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"Overpass Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{margin:0;background:var(--ground);color:var(--ink);font:400 15px/22px var(--sans);font-variant-numeric:tabular-nums}
+a{color:var(--ink);text-underline-offset:3px;text-decoration-thickness:1px}
+a:hover{text-decoration-thickness:2px}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+code,.mono{font-family:var(--mono);font-size:13px;line-height:20px}
+h1{font-size:28px;line-height:32px;font-weight:700;margin:0 0 8px}
+h2{font-size:20px;line-height:28px;font-weight:700;margin:0 0 8px}
+h3{font-size:15px;line-height:22px;font-weight:700;margin:0 0 4px}
+p{margin:0 0 8px}
+.sub{color:var(--ink-2);margin:0}
+.sep{margin:0 8px;color:var(--rule)}
+
+/* Swiss modular grid: 12 columns, 24px gutters, 8px baseline */
+.grid{max-width:1440px;margin:0 auto;padding:40px 24px 80px;display:grid;grid-template-columns:repeat(12,minmax(0,1fr));column-gap:24px}
+.head{grid-column:1/-1;border-top:2px solid var(--ink);padding-top:16px;margin-bottom:32px}
+.timetable{grid-column:1/4;align-self:start;position:sticky;top:16px;max-height:calc(100vh - 32px);overflow-y:auto}
+.lines{grid-column:4/-1;min-width:0}
+
+/* The timetable */
+table{border-collapse:collapse;width:100%}
+th{text-align:left;font-weight:600;font-size:13px;line-height:20px;color:var(--ink-2);padding:4px 6px;border-bottom:2px solid var(--ink);vertical-align:bottom}
+td{height:32px;padding:4px 6px;border-bottom:1px solid var(--hair);font-size:14px;vertical-align:middle}
+td.num,th.num{text-align:right;white-space:nowrap}
+td.case{overflow-wrap:anywhere}
+/* The case on screen: bold, over a 2px ink rule like the theme's section rules */
+tr[aria-current] td{font-weight:700;border-bottom:2px solid var(--ink)}
+.pass{color:var(--proceed)} .fail{color:var(--stop)} .error{color:var(--caution)} .none{color:var(--ink-2)}
+.result{white-space:nowrap;font-weight:600}
+
+/* Cases in the static report */
+details.case{border-top:2px solid var(--ink);padding:12px 0 24px}
+details.case>summary{cursor:pointer;font-size:20px;line-height:28px;font-weight:700;overflow-wrap:anywhere}
+.state{font-size:15px;font-weight:600;margin-left:12px;white-space:nowrap}
+p.why{margin:8px 0 12px}
+ul.why{margin:8px 0 12px;padding-left:20px}
+.why li{margin:2px 0}
+
+/* The route diagram: run labels stay put while the line scrolls sideways */
+.route{display:flex;border-top:1px solid var(--hair);margin-top:8px}
+.route .labels{flex:none;background:var(--ground)}
+.route .scroll{overflow-x:auto;flex:1;min-width:0}
+.route svg{display:block}
+svg text{font-family:var(--mono);font-size:12px;fill:var(--ink)}
+svg .label{font-family:var(--sans);font-size:13px;fill:var(--ink-2)}
+svg .line{stroke:var(--ink);stroke-width:3;fill:none}
+svg .break{stroke:var(--rule);stroke-width:2;stroke-dasharray:3 5;fill:none}
+svg .spur{stroke:var(--ink-2);stroke-width:2;fill:none}
+svg .station{fill:var(--ground);stroke:var(--ink);stroke-width:3}
+svg .station.hit{fill:var(--ink)}
+svg .station.drift{fill:var(--signal)}
+svg .station.extra{stroke:var(--ink-2)}
+svg .aspect{fill:var(--signal);stroke:var(--ink);stroke-width:2}
+svg .post{stroke:var(--ink);stroke-width:2}
+svg .ring{fill:none;stroke:none}
+svg g.step{outline:none;cursor:default}
+svg g.step:hover .station,svg g.step.linked .station{stroke-width:5}
+svg g.step.linked text{font-weight:700}
+svg g.step:focus-visible .ring{stroke:var(--focus);stroke-width:2}
+.legend{display:flex;gap:8px 24px;flex-wrap:wrap;color:var(--ink-2);font-size:13px;line-height:20px;margin:12px 0 0;padding:0;list-style:none}
+.legend li{display:flex;align-items:center;gap:6px}
+.legend svg{flex:none}
+
+/* Argument differences: Overpass Mono, with − for the approved call and + for the run */
+.diff{font:400 13px/20px var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:8px 0 8px 12px;border-left:2px solid var(--ink)}
+.diff .del{color:var(--ink-2)}
+
+@media (max-width:900px){
+  .grid{padding:24px 16px 64px;column-gap:16px}
+  .timetable,.lines{grid-column:1/-1;position:static;max-height:none}
+  .timetable{margin-bottom:32px}
+}
