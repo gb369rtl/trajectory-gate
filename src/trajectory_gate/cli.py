@@ -7,6 +7,7 @@
     tg calibrate  --cases cases/ --runs 30 measure each case's natural deviation rate on this build
     tg preflight  --cases cases/           compare the tools now with the tools recorded
     tg import-otel trace.jsonl --case NAME --cases cases/   turn a trace into a case
+    tg serve      --cases cases/           browse recordings and the last check, run it, on http://127.0.0.1:8070/
 
 --agent names the agent under test as module:object (default: the sample support desk).
 Exit codes: 0 passed, 1 the gate failed, 2 the check could not run (the message says why).
@@ -190,6 +191,14 @@ Next:
     return 0
 
 
+def cmd_serve(args: argparse.Namespace) -> int:
+    from .server import Config, serve
+
+    serve(Config(Path(args.cases), Path(args.report_dir), Path(args.rules) if args.rules else None, args.agent, args.workers),
+          args.host, args.port)
+    return 0
+
+
 def cmd_import(args: argparse.Namespace) -> int:
     try:
         rec = to_recording(read_otlp(Path(args.trace)), args.case, trace_id=args.trace_id)
@@ -251,6 +260,14 @@ def main(argv: list[str] | None = None) -> int:
     st.add_argument("--aa-runs", type=int, default=20)
     st.add_argument("--workers", type=int, default=5)
     st.set_defaults(func=cmd_study)
+    srv = sub.add_parser("serve", help="browse the recordings and the last check, and run the check, in a browser")
+    common(srv)
+    srv.add_argument("--report-dir", default="tg-report", help="where tg check writes its report (read and written here)")
+    srv.add_argument("--rules", help="a rules file for every case, as for tg check")
+    srv.add_argument("--host", default=os.environ.get("TG_HOST", "127.0.0.1"), help="address to listen on (default 127.0.0.1; there is no login)")
+    srv.add_argument("--port", type=int, default=int(os.environ.get("TG_PORT", "8070")), help="port (default 8070)")
+    srv.add_argument("--workers", type=int, default=5, help="replays run at once")
+    srv.set_defaults(func=cmd_serve)
     imp = sub.add_parser("import-otel", help="turn an OTLP JSON trace into a case")
     imp.add_argument("trace")
     imp.add_argument("--case", required=True)
