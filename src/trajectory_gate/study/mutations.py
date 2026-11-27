@@ -132,3 +132,18 @@ ALL = HARMFUL + HARMLESS
 
 def variant(mutation: Mutation | None) -> Variant:
     return mutation.apply(BASE) if mutation else BASE
+
+
+def first(harmful: int | None = None, harmless: int | None = None) -> list[Mutation]:
+    """The first `harmful` and the first `harmless` mutations in the fixed order above (all of a kind when None).
+
+    A smaller study must not pick its mutations after seeing results, so it takes a prefix of the list,
+    which was written before any run."""
+    picked, counts = [], {"harmful": 0, "harmless": 0}
+    limits = {"harmful": harmful, "harmless": harmless}
+    for m in ALL:
+        limit = limits.get(m.intent)
+        if limit is None or counts[m.intent] < limit:
+            picked.append(m)
+            counts[m.intent] = counts.get(m.intent, 0) + 1
+    return picked

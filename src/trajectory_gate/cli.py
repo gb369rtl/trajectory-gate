@@ -167,7 +167,10 @@ def cmd_study(args: argparse.Namespace) -> int:
         return ToolAgent(name="support-desk", system_prompt=v.prompt, tool_specs=list(v.tool_specs),
                          llm=make_llm(v.model or study_model), effort=v.effort or args.effort)
 
-    result = run_study(Path(args.cases), agent_for, Path(args.out), aa_runs=args.aa_runs, workers=args.workers)
+    from .study.mutations import first
+
+    mutations = first(args.harmful, args.harmless)
+    result = run_study(Path(args.cases), agent_for, Path(args.out), mutations=mutations, aa_runs=args.aa_runs, workers=args.workers)
     print(json.dumps(result, indent=2))
     return 0
 
@@ -258,6 +261,8 @@ def main(argv: list[str] | None = None) -> int:
     st.add_argument("--model", help="provider:model for the sample agent (default TG_MODEL, then LLM_MODEL)")
     st.add_argument("--effort", default="low")
     st.add_argument("--aa-runs", type=int, default=20)
+    st.add_argument("--harmful", type=int, help="only the first N harmful changes, in the list's fixed order (default all 20)")
+    st.add_argument("--harmless", type=int, help="only the first N harmless changes, in the list's fixed order (default all 20)")
     st.add_argument("--workers", type=int, default=5)
     st.set_defaults(func=cmd_study)
     srv = sub.add_parser("serve", help="browse the recordings and the last check, and run the check, in a browser")
