@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__, pages
@@ -33,6 +33,7 @@ from .recording import Recording, now_iso
 from .report import load_check, write_report
 from .rules import Rules, RulesError, load_suite
 from .targets import DEFAULT_AGENT, TargetError, build, check_meta, load, missing_key, model_info
+from .viewer import render
 
 STATIC = Path(__file__).with_name("static")
 RUNNING = ("running", "stopping")
@@ -228,12 +229,13 @@ def create_app(cfg: Config) -> FastAPI:
                 rules_error = str(exc)
         return HTMLResponse(pages.case_page(v, case, found, result, rules, rules_error))
 
-    @app.get("/report.html")
-    def static_report() -> FileResponse:
-        path = cfg.report_dir / "report.html"
-        if not path.exists():
-            raise HTTPException(404, "No report has been written yet.")
-        return FileResponse(path, media_type="text/html")
+    @app.get("/report.html", response_class=HTMLResponse)
+    def static_report() -> str:
+        """The one-file report, drawn from check.json, so it matches the pages even if report.html is absent."""
+        record, error = report()
+        if record is None:
+            raise HTTPException(404, error or "No check has run on these recordings yet.")
+        return render(record)
 
     # ---- JSON ----------------------------------------------------------
     @app.get("/healthz")

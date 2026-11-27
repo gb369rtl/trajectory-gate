@@ -31,4 +31,4 @@ cases = target.cases
 def agent() -> ToolAgent:
     spec = target.model_spec()
     llm = policy_bot(skip_policy=True) if spec == "policy-bot" else make_llm(spec)
-    return make_agent(llm, prompt=PROMPT, effort=os.environ.get("TG_EFFORT", "low"), build="drop-rule-2")
+    return make_agent(llm, prompt=PROMPT, effort=os.environ.get("TG_EFFORT") or "low", build="drop-rule-2")
