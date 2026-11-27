@@ -210,24 +210,35 @@ def diff_lines(case: dict[str, Any]) -> str:
 
 # ---- the static report ----------------------------------------------------
 
-STATE_WORD = {"pass": "passed", "fail": "failed", "error": "error"}
-STATE_GLYPH = {"pass": "■", "fail": "□", "error": "□"}
+STATE_WORD = {"pass": "passed", "fail": "failed", "inconclusive": "inconclusive", "error": "error"}
+STATE_GLYPH = {"pass": "■", "fail": "□", "inconclusive": "◧", "error": "□"}
+STATE_ORDER = {"fail": 0, "error": 0, "inconclusive": 1, "pass": 2}
 
 
 def result_word(status: str) -> str:
     return f"{STATE_GLYPH.get(status, '·')} {STATE_WORD.get(status, status)}"
 
 
+def verdict_of(record: dict[str, Any]) -> str:
+    """passed | failed | inconclusive (records written before the third verdict have only passed)."""
+    return record.get("verdict") or ("passed" if record["passed"] else "failed")
+
+
 def verdict_line(record: dict[str, Any]) -> str:
     c = record["counts"]
-    if record["passed"]:
+    undecided = c.get("inconclusive", 0)
+    verdict = verdict_of(record)
+    if verdict == "passed":
         return f"passed: {c['cases']} of {c['cases']} cases follow their approved routes"
-    return f"failed: {c['failed']} of {c['cases']} cases drifted"
+    if verdict == "inconclusive":
+        return f"inconclusive: {undecided} of {c['cases']} cases could not be told apart from their baselines"
+    also = f", {undecided} inconclusive" if undecided else ""
+    return f"failed: {c['failed']} of {c['cases']} cases drifted{also}"
 
 
 def ordered(record: dict[str, Any]) -> list[dict[str, Any]]:
-    """Failed and errored cases first, then by name."""
-    return sorted(record["cases"], key=lambda v: (v["status"] == "pass", v["case"]))
+    """Failed and errored cases first, then inconclusive ones, then by name."""
+    return sorted(record["cases"], key=lambda v: (STATE_ORDER.get(v["status"], 0), v["case"]))
 
 
 def when_text(record: dict[str, Any]) -> str:
