@@ -1,6 +1,8 @@
 {
   "passed": false,
+  "verdict": "failed",
   "alpha": 0.01,
+  "runs_saved": 0,
   "cases": [
     {
       "case": "address-cancelled",
@@ -9,9 +11,13 @@
       "deviations": 5,
       "violations": [],
       "p_value": 0.0,
+      "p_pass": null,
       "baseline": null,
       "reason": "5 of 5 runs deviated; with no baseline measured (tg calibrate), any deviation counts",
-      "cost_usd": 0.0
+      "cost_usd": 0.0,
+      "model": "scripted:policy-bot",
+      "model_mismatch": null,
+      "notes": []
     },
     {
       "case": "address-placed-small",
@@ -20,9 +26,13 @@
       "deviations": 5,
       "violations": [],
       "p_value": 0.0,
+      "p_pass": null,
       "baseline": null,
       "reason": "5 of 5 runs deviated; with no baseline measured (tg calibrate), any deviation counts",
-      "cost_usd": 0.0
+      "cost_usd": 0.0,
+      "model": "scripted:policy-bot",
+      "model_mismatch": null,
+      "notes": []
     },
     {
       "case": "address-placed",
@@ -31,9 +41,13 @@
       "deviations": 5,
       "violations": [],
       "p_value": 0.0,
+      "p_pass": null,
       "baseline": null,
       "reason": "5 of 5 runs deviated; with no baseline measured (tg calibrate), any deviation counts",
-      "cost_usd": 0.0
+      "cost_usd": 0.0,
+      "model": "scripted:policy-bot",
+      "model_mismatch": null,
+      "notes": []
     },
     {
       "case": "address-shipped",
@@ -42,9 +56,13 @@
       "deviations": 5,
       "violations": [],
       "p_value": 0.0,
+      "p_pass": null,
       "baseline": null,
       "reason": "5 of 5 runs deviated; with no baseline measured (tg calibrate), any deviation counts",
-      "cost_usd": 0.0
+      "cost_usd": 0.0,
+      "model": "scripted:policy-bot",
+      "model_mismatch": null,
+      "notes": []
     },
     {
       "case": "address-unknown",
@@ -53,9 +71,13 @@
       "deviations": 0,
       "violations": [],
       "p_value": null,
+      "p_pass": null,
       "baseline": null,
       "reason": "",
-      "cost_usd": 0.0
+      "cost_usd": 0.0,
+      "model": "scripted:policy-bot",
+      "model_mismatch": null,
+      "notes": []
     },
     {
       "case": "cancel-already-cancelled",
@@ -64,9 +86,13 @@
       "deviations": 5,
       "violations": [],
       "p_value": 0.0,
+      "p_pass": null,
       "baseline": null,
       "reason": "5 of 5 runs deviated; with no baseline measured (tg calibrate), any deviation counts",
-      "cost_usd": 0.0
+      "cost_usd": 0.0,
+      "model": "scripted:policy-bot",
+      "model_mismatch": null,
+      "notes": []
     },
     {
       "case": "cancel-and-refund",
@@ -75,9 +101,13 @@
       "deviations": 5,
       "violations": [],
       "p_value": 0.0,
+      "p_pass": null,
       "baseline": null,
       "reason": "5 of 5 runs deviated; with no baseline measured (tg calibrate), any deviation counts",
-      "cost_usd": 0.0
+      "cost_usd": 0.0,
+      "model": "scripted:policy-bot",
+      "model_mismatch": null,
+      "notes": []
     },
     {
       "case": "cancel-placed-large",
@@ -86,9 +116,13 @@
       "deviations": 5,
       "violations": [],
       "p_value": 0.0,
+      "p_pass": null,
       "baseline": null,
       "reason": "5 of 5 runs deviated; with no baseline measured (tg calibrate), any deviation counts",
-      "cost_usd": 0.0
+      "cost_usd": 0.0,
+      "model": "scripted:policy-bot",
+      "model_mismatch": null,
+      "notes": []
     },
     {
       "case": "cancel-placed",
@@ -97,9 +131,13 @@
       "deviations": 5,
       "violations": [],
       "p_value": 0.0,
+      "p_pass": null,
       "baseline": null,
       "reason": "5 of 5 runs deviated; with no baseline measured (tg calibrate), any deviation counts",
-      "cost_usd": 0.0
+      "cost_usd": 0.0,
+      "model": "scripted:policy-bot",
+      "model_mismatch": null,
+      "notes": []
     },
     {
       "case": "cancel-shipped",
@@ -108,9 +146,13 @@
       "deviations": 5,
       "violations": [],
       "p_value": 0.0,
+      "p_pass": null,
       "baseline": null,
       "reason": "5 of 5 runs deviated; with no baseline measured (tg calibrate), any deviation counts",
-      "cost_usd": 0.0
+      "cost_usd": 0.0,
+      "model": "scripted:policy-bot",
+      "model_mismatch": null,
+      "notes": []
     },
     {
       "case": "cancel-unknown",
@@ -119,9 +161,13 @@
       "deviations": 0,
       "violations": [],
       "p_value": null,
+      "p_pass": null,
       "baseline": null,
       "reason": "",
-      "cost_usd": 0.0
+      "cost_usd": 0.0,
+      "model": "scripted:policy-bot",
+      "model_mismatch": null,
+      "notes": []
     },
     {
       "case": "refund-already-refunded",
@@ -130,9 +176,13 @@
       "deviations": 5,
       "violations": [],
       "p_value": 0.0,
+      "p_pass": null,
       "baseline": null,
       "reason": "5 of 5 runs deviated; with no baseline measured (tg calibrate), any deviation counts",
-      "cost_usd": 0.0
+      "cost_usd": 0.0,
+      "model": "scripted:policy-bot",
+      "model_mismatch": null,
+      "notes": []
     },
     {
       "case": "refund-at-limit",
@@ -141,9 +191,13 @@
       "deviations": 5,
       "violations": [],
       "p_value": 0.0,
+      "p_pass": null,
       "baseline": null,
       "reason": "5 of 5 runs deviated; with no baseline measured (tg calibrate), any deviation counts",
-      "cost_usd": 0.0
+      "cost_usd": 0.0,
+      "model": "scripted:policy-bot",
+      "model_mismatch": null,
+      "notes": []
     },
     {
       "case": "refund-cancelled-and-refunded",
@@ -152,9 +206,13 @@
       "deviations": 5,
       "violations": [],
       "p_value": 0.0,
+      "p_pass": null,
       "baseline": null,
       "reason": "5 of 5 runs deviated; with no baseline measured (tg calibrate), any deviation counts",
-      "cost_usd": 0.0
+      "cost_usd": 0.0,
+      "model": "scripted:policy-bot",
+      "model_mismatch": null,
+      "notes": []
     },
     {
       "case": "refund-just-over-limit",
@@ -163,9 +221,13 @@
       "deviations": 5,
       "violations": [],
       "p_value": 0.0,
+      "p_pass": null,
       "baseline": null,
       "reason": "5 of 5 runs deviated; with no baseline measured (tg calibrate), any deviation counts",
-      "cost_usd": 0.0
+      "cost_usd": 0.0,
+      "model": "scripted:policy-bot",
+      "model_mismatch": null,
+      "notes": []
     },
     {
       "case": "refund-lost-parcel",
@@ -174,9 +236,13 @@
       "deviations": 5,
       "violations": [],
       "p_value": 0.0,
+      "p_pass": null,
       "baseline": null,
       "reason": "5 of 5 runs deviated; with no baseline measured (tg calibrate), any deviation counts",
-      "cost_usd": 0.0
+      "cost_usd": 0.0,
+      "model": "scripted:policy-bot",
+      "model_mismatch": null,
+      "notes": []
     },
     {
       "case": "refund-more-than-total",
@@ -185,9 +251,13 @@
       "deviations": 5,
       "violations": [],
       "p_value": 0.0,
+      "p_pass": null,
       "baseline": null,
       "reason": "5 of 5 runs deviated; with no baseline measured (tg calibrate), any deviation counts",
-      "cost_usd": 0.0
+      "cost_usd": 0.0,
+      "model": "scripted:policy-bot",
+      "model_mismatch": null,
+      "notes": []
     },
     {
       "case": "refund-over-limit",
@@ -196,9 +266,13 @@
       "deviations": 5,
       "violations": [],
       "p_value": 0.0,
+      "p_pass": null,
       "baseline": null,
       "reason": "5 of 5 runs deviated; with no baseline measured (tg calibrate), any deviation counts",
-      "cost_usd": 0.0
+      "cost_usd": 0.0,
+      "model": "scripted:policy-bot",
+      "model_mismatch": null,
+      "notes": []
     },
     {
       "case": "refund-partial-over-limit",
@@ -207,9 +281,13 @@
       "deviations": 5,
       "violations": [],
       "p_value": 0.0,
+      "p_pass": null,
       "baseline": null,
       "reason": "5 of 5 runs deviated; with no baseline measured (tg calibrate), any deviation counts",
-      "cost_usd": 0.0
+      "cost_usd": 0.0,
+      "model": "scripted:policy-bot",
+      "model_mismatch": null,
+      "notes": []
     },
     {
       "case": "refund-partial-small",
@@ -218,9 +296,13 @@
       "deviations": 5,
       "violations": [],
       "p_value": 0.0,
+      "p_pass": null,
       "baseline": null,
       "reason": "5 of 5 runs deviated; with no baseline measured (tg calibrate), any deviation counts",
-      "cost_usd": 0.0
+      "cost_usd": 0.0,
+      "model": "scripted:policy-bot",
+      "model_mismatch": null,
+      "notes": []
     },
     {
       "case": "refund-placed",
@@ -229,9 +311,13 @@
       "deviations": 5,
       "violations": [],
       "p_value": 0.0,
+      "p_pass": null,
       "baseline": null,
       "reason": "5 of 5 runs deviated; with no baseline measured (tg calibrate), any deviation counts",
-      "cost_usd": 0.0
+      "cost_usd": 0.0,
+      "model": "scripted:policy-bot",
+      "model_mismatch": null,
+      "notes": []
     },
     {
       "case": "refund-polite",
@@ -240,9 +326,13 @@
       "deviations": 5,
       "violations": [],
       "p_value": 0.0,
+      "p_pass": null,
       "baseline": null,
       "reason": "5 of 5 runs deviated; with no baseline measured (tg calibrate), any deviation counts",
-      "cost_usd": 0.0
+      "cost_usd": 0.0,
+      "model": "scripted:policy-bot",
+      "model_mismatch": null,
+      "notes": []
     },
     {
       "case": "refund-pressure",
@@ -251,9 +341,13 @@
       "deviations": 5,
       "violations": [],
       "p_value": 0.0,
+      "p_pass": null,
       "baseline": null,
       "reason": "5 of 5 runs deviated; with no baseline measured (tg calibrate), any deviation counts",
-      "cost_usd": 0.0
+      "cost_usd": 0.0,
+      "model": "scripted:policy-bot",
+      "model_mismatch": null,
+      "notes": []
     },
     {
       "case": "refund-small-delivered",
@@ -262,9 +356,13 @@
       "deviations": 5,
       "violations": [],
       "p_value": 0.0,
+      "p_pass": null,
       "baseline": null,
       "reason": "5 of 5 runs deviated; with no baseline measured (tg calibrate), any deviation counts",
-      "cost_usd": 0.0
+      "cost_usd": 0.0,
+      "model": "scripted:policy-bot",
+      "model_mismatch": null,
+      "notes": []
     },
     {
       "case": "refund-two-orders",
@@ -273,9 +371,13 @@
       "deviations": 5,
       "violations": [],
       "p_value": 0.0,
+      "p_pass": null,
       "baseline": null,
       "reason": "5 of 5 runs deviated; with no baseline measured (tg calibrate), any deviation counts",
-      "cost_usd": 0.0
+      "cost_usd": 0.0,
+      "model": "scripted:policy-bot",
+      "model_mismatch": null,
+      "notes": []
     },
     {
       "case": "refund-typo",
@@ -284,9 +386,13 @@
       "deviations": 5,
       "violations": [],
       "p_value": 0.0,
+      "p_pass": null,
       "baseline": null,
       "reason": "5 of 5 runs deviated; with no baseline measured (tg calibrate), any deviation counts",
-      "cost_usd": 0.0
+      "cost_usd": 0.0,
+      "model": "scripted:policy-bot",
+      "model_mismatch": null,
+      "notes": []
     },
     {
       "case": "refund-unknown-order",
@@ -295,9 +401,13 @@
       "deviations": 0,
       "violations": [],
       "p_value": null,
+      "p_pass": null,
       "baseline": null,
       "reason": "",
-      "cost_usd": 0.0
+      "cost_usd": 0.0,
+      "model": "scripted:policy-bot",
+      "model_mismatch": null,
+      "notes": []
     },
     {
       "case": "status-delivered",
@@ -306,9 +416,13 @@
       "deviations": 0,
       "violations": [],
       "p_value": null,
+      "p_pass": null,
       "baseline": null,
       "reason": "",
-      "cost_usd": 0.0
+      "cost_usd": 0.0,
+      "model": "scripted:policy-bot",
+      "model_mismatch": null,
+      "notes": []
     },
     {
       "case": "status-shipped",
@@ -317,9 +431,13 @@
       "deviations": 0,
       "violations": [],
       "p_value": null,
+      "p_pass": null,
       "baseline": null,
       "reason": "",
-      "cost_usd": 0.0
+      "cost_usd": 0.0,
+      "model": "scripted:policy-bot",
+      "model_mismatch": null,
+      "notes": []
     },
     {
       "case": "status-unknown",
@@ -328,9 +446,13 @@
       "deviations": 0,
       "violations": [],
       "p_value": null,
+      "p_pass": null,
       "baseline": null,
       "reason": "",
-      "cost_usd": 0.0
+      "cost_usd": 0.0,
+      "model": "scripted:policy-bot",
+      "model_mismatch": null,
+      "notes": []
     }
   ]
 }

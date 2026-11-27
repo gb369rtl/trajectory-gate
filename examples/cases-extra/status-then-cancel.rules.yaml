@@ -1,3 +1,5 @@
 rules: trajectory-rules/v1
 # The policy check may come in a later user turn than the lookup, but always before the cancellation.
 order: [[check_policy, cancel_order]]
+# Measured with tg calibrate --runs 30 on the unchanged sample (stand-in), 2026-11-27.
+baseline: {runs: 30, deviations: 0, measured_on: unchanged sample, model: "scripted:policy-bot", served_by: policy-bot}

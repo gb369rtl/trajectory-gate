@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_the_bundled_report_is_a_real_failing_check_of_the_drifted_build(monkeypatch):
     record = load_check(ROOT / "examples" / "reports" / "drifted-build")
     assert record["agent"] == "trajectory_gate.sample.drifted" and record["model"]["stand_in"] is True
-    assert record["counts"] == {"cases": 30, "failed": 24, "replays": 150}
+    assert record["counts"] == {"cases": 30, "failed": 24, "inconclusive": 0, "replays": 150}
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.delenv("TG_MODEL", raising=False)
     monkeypatch.setattr(sample, "_stand_in", False)
@@ -45,3 +45,25 @@ def test_the_image_runs_as_a_user_with_a_health_check_and_tg_as_entrypoint():
     assert 'ENTRYPOINT ["tg"]' in text
     ignored = (ROOT / ".dockerignore").read_text(encoding="utf-8").split()
     assert ".env" in ignored and ".git" in ignored and ".venv" in ignored
+
+
+def test_the_bundled_wobbly_report_is_three_real_checks_in_a_row(tmp_path, monkeypatch):
+    """examples/reports/wobbly-build: what three checks of the wobbly build, one after another in one process, give."""
+    import contextlib
+    import io
+    import itertools
+
+    import trajectory_gate.sample.wobbly as wobbly
+    from trajectory_gate.cli import main
+
+    monkeypatch.setenv("TG_MODEL", "policy-bot")
+    monkeypatch.setattr(sample, "_stand_in", False)
+    monkeypatch.setattr(wobbly, "_builds", itertools.count(1))
+    for _ in range(3):
+        with contextlib.redirect_stdout(io.StringIO()):
+            main(["check", "--agent", "trajectory_gate.sample.wobbly", "--cases", str(ROOT / "examples" / "cases-extra"), "--report-dir", str(tmp_path)])
+    fresh, bundled = load_check(tmp_path), load_check(ROOT / "examples" / "reports" / "wobbly-build")
+    key = lambda r: [(c["case"], c["status"], c["repeats"], c["deviations"]) for c in r["cases"]]  # noqa: E731
+    assert key(fresh) == key(bundled)
+    assert {c["status"] for c in bundled["cases"]} == {"fail", "inconclusive", "pass"}
+    assert len(bundled["flaky"]["cases"]) == 4 and bundled["flaky"]["checks"] == 3
