@@ -97,3 +97,15 @@ def test_the_example_workflow_is_safe_by_construction():
     assert "pull_request" in triggers and "pull_request_target" not in triggers
     assert "paths" not in triggers["pull_request"]  # a skipped required check would block merges
     assert wf["permissions"] == {"contents": "read", "pull-requests": "write"}
+
+
+def test_a_recording_that_breaks_its_own_rules_is_named_at_record_time(tmp_path, monkeypatch, capsys):
+    """Found with Claude Haiku 5.5: on a case whose rules say "after the policy service fails, report it and never cancel",
+    the agent retried and cancelled. tg record saved that route as if it could be approved; every check then failed on it."""
+    monkeypatch.setenv("TG_MODEL", "policy-bot")
+    (tmp_path / "cancel-placed.rules.yaml").write_text(
+        "rules: trajectory-rules/v1\ncompare: superset\nmust_not_call: [cancel_order]\n", encoding="utf-8")
+    assert main(["record", "--cases", str(tmp_path), "--case", "cancel-placed"]) == 1
+    out = capsys.readouterr().out
+    assert "break their own rules" in out and "cancel-placed: must not call cancel_order, but it was called" in out
+    assert (tmp_path / "cancel-placed.yaml").exists()  # still saved, so a person can look at it
