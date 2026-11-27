@@ -1,4 +1,10 @@
-# Copy to .github/workflows/trajectory-gate.yml in the repository whose agent you gate.
+# Trajectory Gate: replay the approved recordings in cases/ on every pull request
+# and fail the check when the agent's tool calls drift from them.
+# Written by `tg init`; edit freely.
+#
+# To gate your own agent: point `agent` at your module (agent(), live_tools(),
+# cases()), set `model` (e.g. anthropic:claude-opus-5-5), add that provider's key
+# as a repository secret, then record your cases with `tg record`.
 #
 # Safety, in short:
 # - Runs on pull_request, never pull_request_target, so PR code never runs with
@@ -31,15 +37,17 @@ jobs:
     timeout-minutes: 30
     environment: ${{ github.event.pull_request.head.repo.fork && 'trajectory-gate' || '' }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
+      # Adjust the pattern to the paths that shape your agent.
       - name: Did anything that shapes the agent change?
         id: changes
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          base="${{ github.event.pull_request.base.sha }}"
-          if git diff --name-only "$base" HEAD | grep -E '^(prompts/|tools/|agent/|src/|cases/|pyproject.toml|uv.lock)'; then
+          if git diff --name-only "$BASE" HEAD | grep -E '^(prompts/|tools/|agent/|src/|cases/|trajectory-rules\.yaml|pyproject.toml|uv.lock|\.github/workflows/)'; then
             echo "relevant=true" >> "$GITHUB_OUTPUT"
           else
             echo "relevant=false" >> "$GITHUB_OUTPUT"
@@ -51,26 +59,18 @@ jobs:
         run: |
           echo "This pull request comes from a fork, so it has no model key. A maintainer can add the run-trajectory-gate label to run the check." >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: astral-sh/setup-uv@v7
+      - name: Trajectory check
         if: steps.changes.outputs.relevant == 'true' && (!github.event.pull_request.head.repo.fork || contains(github.event.pull_request.labels.*.name, 'run-trajectory-gate'))
-
-      - name: Tool pre-flight
-        if: steps.changes.outputs.relevant == 'true' && (!github.event.pull_request.head.repo.fork || contains(github.event.pull_request.labels.*.name, 'run-trajectory-gate'))
-        run: uv run tg preflight --cases cases
-
-      - name: Replay the approved runs
-        if: steps.changes.outputs.relevant == 'true' && (!github.event.pull_request.head.repo.fork || contains(github.event.pull_request.labels.*.name, 'run-trajectory-gate'))
+        uses: gb369rtl/trajectory-gate@main
         env:
+          # The key for the provider in `model`; the others are ignored.
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          TG_MODEL: ${{ vars.TG_MODEL }}
-          TG_PR_NUMBER: ${{ github.event.pull_request.number }}
-          GITHUB_TOKEN: ${{ github.token }}
-        run: uv run tg check --cases cases --report-dir tg-report --comment
-
-      - name: Upload the route diagrams
-        if: always() && steps.changes.outputs.relevant == 'true'
-        uses: actions/upload-artifact@v5
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
         with:
-          name: trajectory-gate-report
-          path: tg-report/
-          if-no-files-found: ignore
+          cases: cases
+          rules: trajectory-rules.yaml
+          agent: my_agent.gate
+          model: anthropic:claude-opus-5-5
+          report-path: tg-report
