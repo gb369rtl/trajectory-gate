@@ -24,6 +24,7 @@ from .viewer import (
     flaky_table,
     meta_line,
     model_text,
+    notes_html,
     ordered,
     result_word,
     route_svg,
@@ -177,7 +178,13 @@ def overview(v: View) -> str:
         title, sub = "No recordings yet", meta_line(f"cases folder {cfg.cases_dir}")
     else:
         title, sub = "No check has run yet", meta_line(f"{len(v.cases)} recordings in {cfg.cases_dir}")
-    head = f"<section class='head'><h1>{esc(title)}</h1><p class='sub'>{sub}</p>{run_panel(v)}</section>"
+    stale, note = [c for c in (record or {}).get("cases", []) if c.get("model_mismatch")], ""
+    if stale:
+        m = stale[0]["model_mismatch"]
+        note = (f"<p class='note'><b>Baselines from another model.</b> {len(stale)} of {len(record['cases'])} cases were judged against "
+                f"baselines measured on <span class='mono'>{esc(m['baseline'])}</span>; this check used <span class='mono'>{esc(m['now'])}</span>. "
+                "Their rates may not hold for this model: recalibrate with <code>tg calibrate</code>.</p>")
+    head = f"<section class='head'><h1>{esc(title)}</h1><p class='sub'>{sub}</p>{note}{run_panel(v)}</section>"
 
     if v.record_error:
         lines = f"<h2>The last report could not be read</h2><p>{esc(v.record_error)}</p>"
@@ -321,8 +328,12 @@ def _rules_dl(v: View, case: str, rules: Rules | None, rules_error: str | None) 
     if rules.verdict:
         rows.append(("Verdict", esc(args_text(rules.verdict))))
     b = rules.baseline
-    rows.append(("Baseline", f"{b['deviations']} deviations in {b['runs']} runs, measured on {esc(b.get('measured_on', 'unknown'))}" if b
-                 else "not measured, so any deviation fails the case (<code>tg calibrate</code> measures it)"))
+    if b:
+        on_model = f" with <span class='mono'>{esc(b['model'])}</span>" if b.get("model") else ""
+        served = f" (served by <span class='mono'>{esc(b['served_by'])}</span>)" if b.get("served_by") else ""
+        rows.append(("Baseline", f"{b['deviations']} deviations in {b['runs']} runs, measured on {esc(b.get('measured_on', 'unknown'))}{on_model}{served}"))
+    else:
+        rows.append(("Baseline", "not measured, so any deviation fails the case (<code>tg calibrate</code> measures it)"))
     rows.append(("From", ", ".join(f"<span class='mono'>{esc(s)}</span>" for s in sources) or "the defaults (no rules file)"))
     return "<dl class='rules'>" + "".join(f"<dt>{k}</dt><dd>{d}</dd>" for k, d in rows) + "</dl>"
 
@@ -350,7 +361,7 @@ def case_page(v: View, case: str, found: Any, result: dict[str, Any] | None, rul
         why = "".join(f"<li>{code_html(x)}</li>" for x in result["violations"] + result["explain"])
         parts.append(
             f"<section><h2>Last check</h2><p>{esc(result['reason']) if result['reason'] else 'Every run followed the approved route.'}</p>"
-            + (f"<ul class='why'>{why}</ul>" if why else "") + LEGEND + (route_svg(result) if result["routes"] or result["approved"] else "") + "</section>")
+            + notes_html(result) + (f"<ul class='why'>{why}</ul>" if why else "") + LEGEND + (route_svg(result) if result["routes"] or result["approved"] else "") + "</section>")
     else:
         parts.append("<section><h2>Last check</h2><p>This recording was not in the last check. Run the check to replay it.</p></section>")
     if rec:

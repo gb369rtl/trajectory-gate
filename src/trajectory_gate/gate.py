@@ -36,7 +36,7 @@ from typing import Any
 
 import yaml
 
-from .harness import ToolAgent
+from .harness import ToolAgent, model_id
 from .recording import Recording
 from .replay import replay
 from .rules import CaseRun, Rules, judge, rules_path
@@ -66,6 +66,27 @@ def baseline_rate(baseline: dict[str, Any] | None) -> float | None:
     return (baseline["deviations"] + 1) / (baseline["runs"] + 2)
 
 
+def baseline_mismatch(baseline: dict[str, Any] | None, model: dict[str, Any]) -> dict[str, Any] | None:
+    """When the baseline was measured on another model than this run used, say so: its rate may not hold.
+
+    Two ways to differ: another provider:model was asked for, or the same name was
+    served by another model (the provider reports which one in its response, so a
+    silent alias update shows up here). A baseline that predates recording the model
+    cannot be compared, and is left alone.
+    """
+    if not baseline or not baseline.get("model"):
+        return None
+    now = model_id(model)
+    if baseline["model"] != now:
+        return {"baseline": baseline["model"], "now": now,
+                "text": f"baseline measured on {baseline['model']}; this run used {now}; recalibrate with tg calibrate"}
+    then_served, now_served = baseline.get("served_by"), model.get("response_model")
+    if then_served and now_served and then_served != now_served:
+        return {"baseline": f"{now} (served by {then_served})", "now": f"{now} (served by {now_served})",
+                "text": f"baseline measured when {now} was served by {then_served}; this run was served by {now_served}; recalibrate with tg calibrate"}
+    return None
+
+
 def parse_pass_when(text: str) -> tuple[int, int]:
     """'5 of 5' -> (5, 5)."""
     left, _, right = text.partition(" of ")
@@ -92,6 +113,9 @@ class CaseVerdict:
     baseline_measured: dict[str, Any] | None = None  # the baseline as calibrate wrote it
     pass_when: str | None = None
     quarantined: str | None = None  # why the case is out of the gate, from its rules file
+    model: str | None = None  # provider:model the replays ran on
+    model_mismatch: dict[str, Any] | None = None  # the baseline was measured on another model
+    notes: list[str] = field(default_factory=list)
 
     @property
     def first_deviation(self) -> CaseRun | None:
@@ -144,12 +168,18 @@ def run_case(path: Path, factory: AgentFactory, *, workers: int = 5, suite: dict
         deviations = sum(not r.comparison.passed for _, r, _ in results)
 
     runs = [r for _, r, _ in results]
+    replays = [x for x, _, _ in results]
     violations = sorted({v for r in runs for v in r.violations})
     costs = [c for _, _, c in results]
     cost = None if any(c is None for c in costs) else sum(costs)
     n = len(runs)
-    verdict = CaseVerdict(rec.case, "pass", n, deviations, violations, None, baseline_rate(rules.baseline), runs, [x for x, _, _ in results],
+    verdict = CaseVerdict(rec.case, "pass", n, deviations, violations, None, baseline_rate(rules.baseline), runs, replays,
                           cost_usd=cost, baseline_measured=rules.baseline, pass_when=pass_when, quarantined=rules.verdict.get("quarantine"))
+    if replays:
+        verdict.model = model_id(replays[0].model)
+        verdict.model_mismatch = baseline_mismatch(rules.baseline, replays[0].model)
+        if verdict.model_mismatch:
+            verdict.notes.append(verdict.model_mismatch["text"])
     if violations:
         verdict.status, verdict.reason = "fail", "invariant broken: " + "; ".join(violations)
     elif pass_when:
@@ -276,6 +306,11 @@ def calibrate(cases_dir: Path, factory: AgentFactory, *, runs: int = 30, workers
         deviations = sum(not r.comparison.passed for _, r, _ in results)
         own = Rules.for_recording(path)
         own.baseline = {"runs": runs, "deviations": deviations, "measured_on": build or "unknown"}
+        if results:  # the model the rate belongs to, so a check on another model can say so
+            model = results[0][0].model
+            own.baseline["model"] = model_id(model)
+            if model.get("response_model"):
+                own.baseline["served_by"] = model["response_model"]
         rules_path(path).write_text(yaml.safe_dump(own.to_dict(), sort_keys=False), encoding="utf-8", newline="\n")
         out[rec.case] = own.baseline
     return out

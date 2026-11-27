@@ -56,6 +56,11 @@ WORKFLOW = """\
 # and fail the check when the agent's tool calls drift from them.
 # Written by `tg init`; edit freely.
 #
+# It also runs every night on the default branch, against the same recordings:
+# a provider can change the model behind a name, or roll an update out and back,
+# with no pull request in this repository. GitHub emails the person who last
+# changed the schedule when a scheduled run fails.
+#
 # To gate your own agent: point `agent` at your module (agent(), live_tools(),
 # cases()), set `model` (e.g. anthropic:claude-opus-5-5), add that provider's key
 # as a repository secret, then record your cases with `tg record`.
@@ -76,13 +81,16 @@ name: trajectory-gate
 on:
   pull_request:
     types: [opened, synchronize, reopened, labeled]
+  schedule:
+    - cron: "{cron}"   # nightly, UTC; pick a quiet minute rather than the top of the hour
+  workflow_dispatch:
 
 permissions:
   contents: read
   pull-requests: write
 
 concurrency:
-  group: trajectory-gate-${{{{ github.event.pull_request.number }}}}
+  group: trajectory-gate-${{{{ github.event.pull_request.number || github.ref }}}}
   cancel-in-progress: true
 
 jobs:
@@ -95,13 +103,18 @@ jobs:
         with:
           fetch-depth: 0
 
-      # Adjust the pattern to the paths that shape your agent.
+      # Adjust the pattern to the paths that shape your agent. Nightly and manual
+      # runs always check: what changed there is the model, not this repository.
       - name: Did anything that shapes the agent change?
         id: changes
         env:
+          EVENT: ${{{{ github.event_name }}}}
           BASE: ${{{{ github.event.pull_request.base.sha }}}}
         run: |
-          if git diff --name-only "$BASE" HEAD | grep -E '^(prompts/|tools/|agent/|src/|{cases}/|{rules_pattern}|pyproject.toml|uv.lock|\\.github/workflows/)'; then
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "relevant=true" >> "$GITHUB_OUTPUT"
+            echo "Scheduled or manual run: checking the approved recordings against today's model." >> "$GITHUB_STEP_SUMMARY"
+          elif git diff --name-only "$BASE" HEAD | grep -E '^(prompts/|tools/|agent/|src/|{cases}/|{rules_pattern}|pyproject.toml|uv.lock|\\.github/workflows/)'; then
             echo "relevant=true" >> "$GITHUB_OUTPUT"
           else
             echo "relevant=false" >> "$GITHUB_OUTPUT"
@@ -146,9 +159,12 @@ def _write(path: Path, text: str) -> Planned:
     return Planned(path, "created")
 
 
+NIGHTLY = "23 4 * * *"
+
+
 def workflow_text(*, cases: str = "cases", rules: str = "trajectory-rules.yaml", agent: str = DEFAULT_AGENT,
-                  model: str = "policy-bot", action: str = ACTION_REF) -> str:
-    return WORKFLOW.format(cases=cases, rules=rules, rules_pattern=rules.replace(".", "\\."), agent=agent, model=model, action=action)
+                  model: str = "policy-bot", action: str = ACTION_REF, cron: str = NIGHTLY) -> str:
+    return WORKFLOW.format(cases=cases, rules=rules, rules_pattern=rules.replace(".", "\\."), agent=agent, model=model, action=action, cron=cron)
 
 
 def init(root: Path, *, cases: str = "cases", rules: str = "trajectory-rules.yaml",

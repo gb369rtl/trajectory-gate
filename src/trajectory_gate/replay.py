@@ -90,6 +90,7 @@ def replay(agent: ToolAgent, recording: Recording, *, ignored: dict[str, set[str
     replayer = Replayer(recording, ignored)
     run = agent.run(recording.input_text, replayer)
     meta, model, tools = agent.describe()
+    model = {**model, "response_model": getattr(run, "response_model", None)}
     result = Recording(
         case=recording.case, agent=meta, model=model, tools=tools, input_text=recording.input_text, turns=replayer.turns,
         output_text=run.output_text, finish_reason=run.finish_reason,

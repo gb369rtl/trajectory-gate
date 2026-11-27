@@ -52,6 +52,12 @@ def esc(value: Any) -> str:
     return html.escape(str(value), quote=True)
 
 
+def notes_html(case: dict[str, Any]) -> str:
+    """Notes on how a case was judged, such as a baseline measured on another model."""
+    notes = case.get("notes") or []
+    return "".join(f'<p class="note"><b>Note.</b> {esc(n[:1].upper() + n[1:])}.</p>' for n in notes)
+
+
 def code_html(text: str) -> str:
     """Escape a sentence written for markdown, turning `tool` into <code>tool</code>."""
     return re.sub(r"`([^`]+)`", r"<code>\1</code>", esc(text))
@@ -324,6 +330,7 @@ def render(record: Any, *, title: str = "Trajectory check") -> str:
             f'<details class="case" id="case-{esc(slug(v["case"]))}"{" open" if v["status"] != "pass" else ""}>'
             f'<summary>{esc(v["case"])}<span class="state {v["status"]}">{STATE_WORD[v["status"]]}</span></summary>'
             f'<p class="why">{esc(v["reason"]) if v["reason"] else "Every run followed the approved route."}</p>'
+            + notes_html(v)
             + (f'<p><a href="#diverge-{esc(slug(v["case"]))}">{esc(where["text"])}</a></p>' if where else "")
             + (f"<ul class='why'>{why}</ul>" if why else "")
             + (route_svg(v) if v["routes"] or v["approved"] else "")

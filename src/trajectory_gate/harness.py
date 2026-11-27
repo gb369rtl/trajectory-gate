@@ -78,6 +78,7 @@ class AgentRun:
     finish_reason: str
     usage: Usage
     turns_used: int
+    response_model: str | None = None  # the model the provider says served the last turn (gen_ai.response.model)
 
 
 @dataclass
@@ -97,19 +98,21 @@ class ToolAgent:
     def run(self, input_text: str, tools: ToolHost) -> AgentRun:
         messages: list[Any] = [UserMessage(input_text)]
         usage = Usage(cost_usd=0.0, cost_source="price_table")
+        served = None
         for turn in range(1, self.max_turns + 1):
             resp = self.llm.complete(system=self.system_prompt, messages=messages, tools=self.tool_specs, effort=self.effort, max_tokens=4000)
             usage = usage + resp.usage
+            served = resp.model or served
             messages.append(resp.message)
             if not resp.tool_calls:
-                return AgentRun(resp.text, resp.stop, usage, turn)
+                return AgentRun(resp.text, resp.stop, usage, turn, served)
             tools.begin_turn()
             results = []
             for c in resp.tool_calls:
                 ok, value = tools.call(c.id, c.name, dict(c.arguments))
                 results.append(ToolResult(c.id, c.name, value if isinstance(value, str) else _json(value), not ok))
             messages.append(ToolResultsMessage(tuple(results)))
-        return AgentRun("", "max_turns", usage, self.max_turns)
+        return AgentRun("", "max_turns", usage, self.max_turns, served)
 
     def describe(self) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
         """The agent, model and tool sections of a recording."""
@@ -117,6 +120,11 @@ class ToolAgent:
         model = {"provider": self.llm.provider, "route": self.route, "request_model": self.llm.model, "response_model": None, "effort": self.effort}
         tools = [tool_entry(t.name, t.input_schema, t.description) for t in self.tool_specs]
         return agent, model, tools
+
+
+def model_id(model: dict[str, Any]) -> str:
+    """provider:model, as a recording's model section names it."""
+    return f"{model.get('provider')}:{model.get('request_model')}"
 
 
 def _json(value: Any) -> str:
@@ -130,6 +138,7 @@ def record_case(agent: ToolAgent, case: str, input_text: str, live: ToolHost, *,
     recorder = Recorder(live)
     run = agent.run(input_text, recorder)
     meta, model, tools = agent.describe()
+    model = {**model, "response_model": getattr(run, "response_model", None)}
     return Recording(
         case=case, agent=meta, model=model, tools=tools, input_text=input_text, turns=recorder.turns,
         output_text=run.output_text, finish_reason=run.finish_reason,

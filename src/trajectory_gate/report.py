@@ -113,6 +113,7 @@ def comment(result: SuiteResult, *, rerecord: str = "uv run tg record --case <ca
     else:
         lines += ["> [!WARNING]", f"> Trajectory check inconclusive: no case drifted, but {len(undecided)} of {total} could not be told "
                   f"apart from their baselines with the runs allowed. This does not block the merge by itself.{aside}"]
+    lines += model_warning(result)
     lines += ["", "| Case | Runs matching | Rule | Result |", "|---|---:|---|---|"]
     for v in sorted(result.verdicts, key=lambda v: (STATUS_ORDER[v.status], v.case)):
         rule = rule_kind(v)
@@ -121,6 +122,7 @@ def comment(result: SuiteResult, *, rerecord: str = "uv run tg record --case <ca
         lines += ["", f"**{v.case}**: {v.reason}", ""]
         if v.violations:
             lines += [f"- {x}" for x in v.violations]
+        lines += [f"- Note: {x}" for x in v.notes]
         drifted = [(i, r) for i, r in enumerate(v.runs, start=1) if not r.comparison.passed]
         if drifted:
             first = drifted[0][1]
@@ -145,6 +147,19 @@ def comment(result: SuiteResult, *, rerecord: str = "uv run tg record --case <ca
     return "\n".join(lines) + "\n"
 
 
+def model_warning(result: SuiteResult) -> list[str]:
+    """One warning when cases were judged against baselines measured on another model."""
+    stale = [v for v in result.verdicts if v.model_mismatch]
+    if not stale:
+        return []
+    pairs = sorted({(v.model_mismatch["baseline"], v.model_mismatch["now"]) for v in stale})
+    was, now = pairs[0]
+    more = f" (and {len(pairs) - 1} other pairing(s))" if len(pairs) > 1 else ""
+    return ["", "> [!WARNING]", f"> The baselines of {len(stale)} of {len(result.verdicts)} cases were measured on {was}; this run used {now}{more}. "
+            "Their deviation rates may not hold for this model, so the baseline test compares against a rate it never measured. "
+            "Recalibrate on main with `tg calibrate` once the new model is the one you ship."]
+
+
 def summary(result: SuiteResult) -> dict[str, Any]:
     return {
         "passed": result.passed,
@@ -152,7 +167,8 @@ def summary(result: SuiteResult) -> dict[str, Any]:
         "alpha": result.alpha,
         "cases": [
             {"case": v.case, "status": v.status, "repeats": v.repeats, "deviations": v.deviations, "violations": v.violations,
-             "p_value": v.p_value, "p_pass": v.p_pass, "baseline": v.baseline, "reason": v.reason, "cost_usd": v.cost_usd}
+             "p_value": v.p_value, "p_pass": v.p_pass, "baseline": v.baseline, "reason": v.reason, "cost_usd": v.cost_usd,
+             "model": v.model, "model_mismatch": v.model_mismatch, "notes": v.notes}
             for v in result.verdicts
         ],
     }
@@ -279,7 +295,7 @@ def case_record(v: CaseVerdict) -> dict[str, Any]:
         "case": v.case, "status": v.status, "repeats": v.repeats, "deviations": v.deviations, "rule": rule_kind(v),
         "mode": v.runs[0].comparison.mode if v.runs else None, "violations": v.violations, "p_value": v.p_value,
         "p_pass": v.p_pass, "baseline": v.baseline, "baseline_measured": v.baseline_measured, "pass_when": v.pass_when,
-        "quarantined": v.quarantined, "reason": v.reason, "cost_usd": v.cost_usd, "explain": _explain(v),
+        "quarantined": v.quarantined, "model": v.model, "model_mismatch": v.model_mismatch, "notes": v.notes, "reason": v.reason, "cost_usd": v.cost_usd, "explain": _explain(v),
         "approved": approved, "divergence": where,
         "runs": [{"run": r["run"], "matches": r["matches"], "route": of[r["run"]]} for r in runs], "routes": routes,
     }
