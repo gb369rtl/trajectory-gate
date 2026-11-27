@@ -1,17 +1,132 @@
 # Trajectory Gate
 
-A check that runs on every pull request to an agent. It replays recorded runs of the agent against the new build, with every tool answered from the recording, and blocks the merge when the sequence of tool calls drifts from the approved one beyond what the agent's normal variation explains. The pull request gets a comment that shows which step moved, in how many runs.
+A regression gate for agents in CI. Record a run of your agent once with its real tools and approve it like code; on every pull request, Trajectory Gate replays the recorded inputs against the new build with every tool answered from the recording, compares the sequence of tool calls with the approved one under a rules file, and fails the check when the agent drifts beyond its normal variation. The verdict lands in the job summary and a PR comment, the full report shows the step where each run left the approved route, and `tg serve` lets you browse recordings and reports and run the check from a browser.
+
+![The check page: 24 of 30 cases of a drifted build fail, each shown at the step where its runs left the approved route](docs/check.png)
+
+<img src="docs/check-phone.png" alt="The same page on a phone" width="260"> <img src="docs/case.png" alt="One failing case, opened at the step where it diverged: the skipped check_policy call, the route diagram with a signal over the station, and the approved recording" width="560">
 
 The design this was built from is in [DESIGN.md](DESIGN.md). Where the build departs from it, the reason is under [Departures from the design](#departures-from-the-design). Measured numbers are in [RESULTS.md](RESULTS.md).
+
+## Quick start
+
+**Docker, no key needed.** This serves the viewer on <http://127.0.0.1:8070/> over the bundled recordings and a real report: the sample support-desk agent with its "check the policy before acting" rule deleted, checked against its approved recordings (24 of 30 cases drift).
+
+```
+docker compose up --build
+```
+
+**Run check** on that page replays the unchanged sample agent and writes a new report. With no key it runs on `policy-bot`, a rule-based stand-in for a model, and every page says so. `docker compose down` stops it.
+
+**uv.** With Python 3.15 and [uv](https://docs.astral.sh/uv/):
+
+```
+uv sync
+uv run tg serve --cases examples/cases-offline --report-dir examples/reports/drifted-build
+TG_MODEL=policy-bot uv run tg check --cases examples/cases-offline     # all 30 pass; exit code 0
+TG_MODEL=policy-bot uv run tg check --cases examples/cases-offline --agent trajectory_gate.sample.drifted   # 24 fail; exit 1
+```
+
+**In your repository.** From its root:
+
+```
+uv run tg init --dir path/to/your/repo
+# once this repository is published on GitHub, from your repository's root:
+uvx --from git+https://github.com/gb369rtl/trajectory-gate tg init
+```
+
+`tg init` writes `trajectory-rules.yaml`, one example case (`cases/example-refund-over-limit.yaml` with its `tools.lock.json`) and `.github/workflows/trajectory-gate.yml`, and never overwrites a file that exists. The example and the workflow use the sample agent on the stand-in, so `TG_MODEL=policy-bot tg check --cases cases --rules trajectory-rules.yaml` passes at once and so does the first CI run. Then point the workflow at your agent ([Gate your own agent](#gate-your-own-agent)), set its model, add the provider key as a repository secret, and record your cases.
+
+## Configuration
+
+Keys come only from the environment; nothing reads or writes a key file, and no page or JSON route shows one. [.env.example](.env.example) lists every variable.
+
+| Variable | Used for | Default |
+|---|---|---|
+| `TG_MODEL` | The model the sample agent and the `tg init` workflow use, as `provider:model` | `anthropic:claude-opus-5-5`; `policy-bot` is the stand-in |
+| `TG_EFFORT` | Reasoning effort for the sample agent | `low` |
+| `ANTHROPIC_API_KEY` | Claude models (`anthropic:...`) | none |
+| `OPENAI_API_KEY` | OpenAI models (`openai:<model id>`) | none |
+| `GEMINI_API_KEY` | Gemini models (`gemini:<model id>`) | none |
+| `OPENROUTER_API_KEY` | Any model through OpenRouter (`openrouter:<vendor>/<model id>`) | none |
+| `TG_HOST`, `TG_PORT` | `tg serve` address when no flag is given | `127.0.0.1`, `8070` |
+| `TG_PR_NUMBER`, `GITHUB_TOKEN` | `tg check --comment` posts or updates the PR comment (the Action sets both) | none |
+
+**Models by role.** There is one model role: the agent under test, because the model is part of what the gate tests. The sample agent uses Claude Opus 5.5 (`claude-opus-5-5`) by default; the study's "weaker model" change moves it to Claude Haiku 5.5 (`claude-haiku-5-5`). OpenAI, Gemini and OpenRouter work the same way through `TG_MODEL` and their key. There is no checker or judge model: comparing tool-call sequences is plain code and gives the same verdict every time. Your own agent chooses its model itself; reading `TG_MODEL` is a convention, not a requirement.
+
+**Without a key**, `tg check` stops before replaying anything and says which variable to set (exit code 2). `tg serve` instead switches a sample agent to the stand-in and says so on every page; any other agent cannot be run from the page until its key is set, and the page says that too.
+
+| Command | Flags |
+|---|---|
+| `tg serve` | `--cases DIR` (default `cases`), `--report-dir DIR` (`tg-report`), `--rules FILE`, `--agent MODULE`, `--host` (`127.0.0.1`), `--port` (`8070`), `--workers` (5) |
+| `tg check` | `--cases`, `--rules`, `--agent`, `--case NAME` (repeatable), `--report-dir` (`tg-report`), `--alpha` (0.01), `--workers`, `--comment`. Exit 0 passed, 1 failed, 2 could not run |
+| `tg init` | `--dir`, `--cases`, `--rules`, `--workflow`, `--agent`, `--model`, `--action` |
+| `tg record`, `tg calibrate`, `tg preflight`, `tg import-otel`, `tg study` | see `tg <command> --help` |
+
+`tg check` writes `comment.md` (the PR comment), `summary.json`, `check.json` (every route the runs took and where each left the approved one; `tg serve` reads it) and `report.html` (one self-contained file, fonts included).
+
+## Running on a remote server
+
+`tg serve` and the compose file bind to localhost only. There is no login, so do not expose the port publicly. From your machine, tunnel to it and open <http://127.0.0.1:8070/>:
+
+```
+ssh -L 8070:127.0.0.1:8070 user@host
+```
+
+## Use it in CI
+
+**GitHub Actions.** This repository is a composite Action ([action.yml](action.yml)). It installs uv, runs `tg check` in your repository with `uv run --with <the action> tg`, so a uv project's own dependencies are there for your agent, writes the verdict table to the job summary, uploads the report folder as an artifact, and fails the job when the gate fails.
+
+```yaml
+- uses: gb369rtl/trajectory-gate@main    # pin a tag or commit once you adopt it
+  env:
+    ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+  with:
+    cases: cases
+    rules: trajectory-rules.yaml
+    agent: my_agent.gate
+    model: anthropic:claude-opus-5-5
+```
+
+| Input | Meaning | Default |
+|---|---|---|
+| `cases` | Folder of approved recordings | `cases` |
+| `rules` | Rules file for every case | none |
+| `model` | Sets `TG_MODEL` | unchanged |
+| `agent` | Module exposing `agent()` | the sample agent |
+| `report-path` | Report folder, uploaded as an artifact | `tg-report` |
+| `preflight` | List tool changes against `tools.lock.json` first | `true` |
+| `comment` | Post the verdict as one PR comment, updated in place | `true` |
+| `python-version` | Python for tg (3.15 or later) | `3.15` |
+| `artifact-name` | Name of the uploaded report | `trajectory-gate-report` |
+
+Outputs: `passed`, `exit-code` (0 passed, 1 the gate failed, 2 the check could not run) and `report-path`. A failure to install or start tg is reported as "could not run", never as drift.
+
+[examples/github/trajectory-gate.yml](examples/github/trajectory-gate.yml) is a complete workflow (what `tg init` writes for your own agent). It runs on `pull_request` only (never `pull_request_target`), gives fork pull requests a "maintainer run needed" summary instead of a failure, decides in a step rather than with a `paths:` filter (a skipped required check blocks merges), passes inputs through `env` rather than `${{ }}` in scripts, and asks for no more than read access and pull-request comments.
+
+**Other CI.** The image runs `tg` as its entrypoint:
+
+```
+docker build -t trajectory-gate:dev .
+docker run --rm -v "$PWD:/work" -w /work -e ANTHROPIC_API_KEY trajectory-gate:dev check --cases cases --rules trajectory-rules.yaml
+```
+
+For your own agent, build an image `FROM trajectory-gate:dev` and add its dependencies with `RUN uv pip install --python /app/.venv/bin/python <packages>`. The exit code is the verdict, as above.
+
+## Reading a verdict
+
+- **The PR comment and job summary**: one line (passed, or how many cases drifted), a table of cases (runs matching, which rule decided, result), and for each failed case the approved route above the runs that drifted, with a skipped step as a dotted gap, an extra call marked `+` and changed arguments marked `*`; then the command that re-records the case if the change is intended.
+- **The report and `tg serve`**: each case is a line diagram. The approved route is the top line; below it is one line per distinct route the runs took, labelled with its runs ("runs 1–5"). A filled station is a call made as approved, a hollow station with a broken line is a skipped step, a station on a spur below the line is an extra call, a yellow station cased in black is a call with different arguments, and a yellow signal stands over the station where a run first left the route. Hovering or focusing a station highlights the same step on every line.
+- **A failing case** opens at that point: a sentence such as "Runs 1–5 left the approved route at step 2: check_policy was skipped.", the approved and replayed call as `−` and `+` lines, then the recording with each argument marked ■ must match exactly, □ may vary within its rule, or – ignored, and the rules in effect.
 
 ## How it works
 
 1. **Record.** `tg record` runs the agent once per case with its real tools and writes what it did to `cases/<case>.yaml`: the input, every tool call with its arguments and result, grouped into model turns, and the answer. The format, `trajectory-recording/v1`, is shared with agent-tracer and follows the OpenTelemetry GenAI conventions; a trace can be imported with `tg import-otel`.
-2. **Approve.** A person reads the recording. If the steps are right, it is committed like code. A rules file beside it, `cases/<case>.rules.yaml`, says what must hold.
+2. **Approve.** A person reads the recording. If the steps are right, it is committed like code. A rules file for every case (`trajectory-rules.yaml`, passed with `--rules`) and, where one case needs more, a file beside it (`cases/<case>.rules.yaml`) say what must hold.
 3. **Calibrate.** `tg calibrate` replays the approved build many times and stores each case's natural deviation rate, because a model does not take the same path every time.
 4. **Replay on a pull request.** The new build gets each recorded input; its model runs for real, but every tool call is answered from the recording, so nothing reaches the network or a database. A call the recording lacks gets a marked error and the run goes on.
-5. **Judge.** Each case is replayed several times. Invariants (`must_call`, `must_not_call`, before/after order) fail on any violation. Other deviations are tested against the case's baseline with a binomial test, with Holm's correction across cases; a case that deviates is re-run up to 30 times before the decision.
-6. **Report.** The check passes or fails, the PR comment shows the approved route against the runs that drifted, and the full route diagrams are uploaded as an HTML artifact. If the change is intended, the author re-records and a reviewer approves the new file.
+5. **Judge.** Each case is replayed several times. Invariants (`must_call`, `must_not_call`, before/after order) fail on any violation. Other deviations are tested against the case's baseline with a binomial test, with Holm's correction across cases; a case with a measured baseline that deviates is re-run up to 30 times before the decision. Without a baseline any deviation fails, so no extra runs are spent.
+6. **Report.** The check passes or fails, the PR comment shows the approved route against the runs that drifted, and the full route diagrams are uploaded as an HTML artifact; `tg serve` shows the same report in a browser. If the change is intended, the author re-records and a reviewer approves the new file.
 
 ## A rules file
 
@@ -39,10 +154,12 @@ baseline: {runs: 30, deviations: 1, measured_on: git:3f2c1ab}         # written 
 
 Argument rules: `exact` (default), `ignore`, `regex`, `type`, `approx`, `unordered_list`, and `ref` (data flow from an earlier call). Unknown keys and rule kinds are errors, so a typo never switches a check off.
 
+One rules file can apply to every case: `tg check --rules trajectory-rules.yaml` (what `tg init` writes, each key explained in a comment). A case's own `cases/<case>.rules.yaml` adds to it: invariant lists are joined, argument and verdict rules merge field by field with the case's winning, and `compare` is the case's if it sets one. The baseline lives only in the case's file, where `tg calibrate` writes it.
+
 ## Requirements
 
-- Python 3.15 and [uv](https://docs.astral.sh/uv/)
-- A key for one model provider for real replays: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY` or `OPENROUTER_API_KEY`, with `TG_MODEL=provider:model` (default `anthropic:claude-opus-5-5`)
+- Python 3.15 and [uv](https://docs.astral.sh/uv/), or Docker
+- For real replays, a key for one model provider (see [Configuration](#configuration)); without one, the sample agent's stand-in shows the whole loop
 
 ```
 uv sync
@@ -56,7 +173,7 @@ uv sync
 TG_MODEL=policy-bot uv run tg check --cases examples/cases-offline
 ```
 
-All 30 cases pass, and `tg-report/` gets `comment.md`, `summary.json` and `report.html`.
+All 30 cases pass, and `tg-report/` gets `comment.md`, `summary.json`, `check.json` and `report.html`. `trajectory_gate.sample.drifted` is the same agent with rule 2 of its policy deleted; `--agent trajectory_gate.sample.drifted` shows a failing check, and [examples/reports/drifted-build](examples/reports/drifted-build) is that report (`comment.md` is what the pull request would get).
 
 ## Gate your own agent
 
@@ -69,7 +186,7 @@ uv run tg check     --agent my_package.gate_target --cases cases
 uv run tg preflight --agent my_package.gate_target --cases cases   # tool definitions vs. tools.lock.json
 ```
 
-For GitHub Actions, copy `examples/github/trajectory-gate.yml`. It runs on `pull_request` only (never `pull_request_target`), gives fork pull requests a "maintainer run needed" summary instead of a failure, decides in a step rather than with a `paths:` filter (a skipped required check blocks merges), and asks for no more than read access and pull-request comments.
+`--agent` takes `module` or `module:object`, importable from the current directory or the environment. Add `--rules trajectory-rules.yaml` to check and calibrate when you have a rules file for every case. For CI, see [Use it in CI](#use-it-in-ci).
 
 ## The study
 
@@ -83,17 +200,21 @@ uv run tg study --cases cases --out study --aa-runs 20
 
 A change counts as harmful only if the mutated agent, run with live tools, leaves some case in the wrong state (the outcome oracle); renamed and removed tools are reported apart because replay catches them by construction.
 
+The study needs a model key and has not been run yet; [RESULTS.md](RESULTS.md) says so, and the commands above are the ones to run.
+
 ## Tests
 
 ```
 uv run pytest
 ```
 
-They cover the format and its schema, recording and OTel import, replay with misses, the five comparison modes and optimal matching, every argument rule, the binomial verdict with escalation and Holm's correction, the PR comment and viewer, tool pre-flight, the example workflow's safety properties, and the study's counting.
+They cover the format and its schema, recording and OTel import, replay with misses, the five comparison modes and optimal matching, every argument rule, suite and case rules, the binomial verdict with escalation and Holm's correction, the check record and where each run diverged, the PR comment and viewer, tool pre-flight, `tg init`, the Action's shell steps (run with bash as the runner would, with a stand-in uv), the example workflow's safety properties, the `tg serve` pages and JSON routes (running, stopping, empty and broken states, no key shown), the compose and image files, and the study's counting.
 
 ## Layout
 
 ```
+action.yml         the GitHub Action;  Dockerfile, compose.yaml  the image and the viewer
+examples/          approved recordings, a drifted build's report, an example workflow
 src/trajectory_gate/
   recording.py     trajectory-recording/v1 (schema in schemas/)
   harness.py       the tool seam, the recorder and a plain tool-using agent
@@ -102,9 +223,12 @@ src/trajectory_gate/
   compare.py       the comparison modes
   rules.py         invariants and argument rules
   gate.py          repeats, the baseline test, Holm's correction, calibration
-  report.py        the PR comment;  viewer.py  the route diagrams (Interlocking theme)
-  preflight.py     tool-definition changes;  github.py  the comment upsert
-  sample/          the support-desk agent, its 30 cases and the rule-based stand-in
+  report.py        the PR comment and check.json;  viewer.py  the route diagrams (Interlocking theme)
+  preflight.py     tool-definition changes;  github.py  the comment upsert and Actions outputs
+  scaffold.py      tg init;  targets.py  loading the agent and naming its model
+  server.py        tg serve: routes, the check runner;  pages.py  its pages
+  static/          theme.css, app.css, app.js, Overpass fonts (OFL)
+  sample/          the support-desk agent, its 30 cases, the rule-based stand-in and a drifted build
   study/           the fixed mutations and the study runner
   llm/             one interface over Anthropic, OpenAI, Gemini and OpenRouter (vendored)
 ```
@@ -115,7 +239,7 @@ The design was reviewed against the state of the field in November 2026 before t
 
 | Design | Build | Why |
 |---|---|---|
-| `pass_when: 5 of 5` | Invariants fail on any violation; other deviations are tested against a measured baseline (binomial, Holm-corrected), with adaptive repeats. `5 of 5` stays available | Over 30 cases, requiring every run to match fails about half of harmless pull requests even at 99.5% per-run consistency. |
+| `pass_when: 5 of 5` | Invariants fail on any violation; other deviations are tested against a measured baseline (binomial, Holm-corrected), with adaptive repeats for cases with a measured baseline; without one, any deviation fails at once. `5 of 5` stays available | Over 30 cases, requiring every run to match fails about half of harmless pull requests even at 99.5% per-run consistency. |
 | `compare: strict` as the example | `superset` plus invariants by default; `strict` opt-in | Rigid step checks are brittle; what usually matters is that required steps happen and forbidden ones do not. |
 | "Same tools in the same order" for strict | Turn-aware: calls in one model turn are a parallel group in any order | Matches agentevals' strict mode and parallel tool use. |
 | Comparison method not specified | Maximum bipartite matching | Greedy first-fit can fail runs that should pass. |
@@ -127,6 +251,10 @@ The design was reviewed against the state of the field in November 2026 before t
 | 20 harmful and 20 harmless changes | Same counts, fixed in code before running, with an outcome oracle, mechanical changes reported apart, A/A runs and Wilson intervals | Self-written plants without ground truth do not estimate a real catch rate. |
 | One model | Anthropic, OpenAI, Gemini or OpenRouter, recorded in every file | Requested for this build; the model is part of what is under test. |
 | — | An HTML route diagram per check (Interlocking theme) | The PR comment has to stay short. |
+| Rules sit next to each case | Also one rules file for every case (`--rules`); a case's own file adds to it | The same invariants on thirty cases should be written once; per-case files stay for what one case needs. |
+| One line per run in the diagram | One line per distinct route, labelled with its runs; a signal marks where each first left the approved route | Thirty identical lines hide the one difference that matters; the reader is taken straight to the diverging step. |
+| A GitHub Action, with the workflow copied by hand | A composite Action in this repository, `tg init` to scaffold, and an image with `tg` as entrypoint for other CI | Adopting the gate should take minutes, in any CI. |
+| No UI beyond the PR comment | `tg serve`: recordings, the last check, each case's divergence, and Run check with live progress | Reading a verdict and acting on it should not need the command line; the theme's diagram is the same in the report and the pages. |
 
 ## Status
 
@@ -137,5 +265,6 @@ The design was reviewed against the state of the field in November 2026 before t
 | 3 | The comparer, with the four modes | done, plus `in_order` |
 | 4 | The rules file and argument rules | done |
 | 5 | Repeats and thresholds | done, with the baseline test |
-| 6 | The GitHub Action and the comment | done and tested offline; a live pull request needs a GitHub repository |
+| 6 | The GitHub Action and the comment | done: a composite Action, `tg init`, the comment and job summary; its shell steps tested here and run once with the real uv; a live pull request needs a GitHub repository |
 | 7 | The seeded-regression study | machinery done; the measured study needs a model key |
+| — | Product: `tg serve`, Docker image and compose, CI for this repository | done; the image is built and its health check answers here |

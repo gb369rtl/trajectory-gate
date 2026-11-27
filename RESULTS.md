@@ -12,10 +12,24 @@ The gate is built and tested, but **the study's numbers have not been measured y
 | Mechanical changes caught (renamed or removed tools) | not measured | needs a model key |
 | False alarm rate on the 20 harmless changes, with a 95% interval | not measured | needs a model key |
 | False alarm rate in A/A runs of the unchanged agent | not measured | needs a model key |
-| Minutes added to CI for 30 cases | not measured | needs a model key; offline runs below are not comparable |
+| Minutes added to CI for 30 cases | not measured | needs a model key, and a quiet machine; offline runs below are not comparable |
 | A live check on a GitHub pull request | not done | needs approval to create a GitHub repository |
 
-## What has been measured
+## Offline re-run on the Linux server (2026-11-27)
+
+Deterministic, offline properties of the build with the rule-based stand-in (`policy-bot`) instead of a model, re-run after the product work (`tg init`, the Action, `tg serve`, Docker). They are not the study's results, and no timing is reported: other jobs shared the machine.
+
+| What | Result |
+|---|---|
+| Test suite | 71 of 71 passed (`uv run pytest`) |
+| Offline check of the sample agent | 30 of 30 cases passed, 150 replays (`TG_MODEL=policy-bot uv run tg check --cases examples/cases-offline`) |
+| Offline check of the drifted build (rule 2, "check the policy before acting", deleted) | 24 of 30 cases failed, 150 replays; every failing case left the approved route at the skipped `check_policy` step; the 6 that passed never call `check_policy` in their approved route (`TG_MODEL=policy-bot uv run tg check --agent trajectory_gate.sample.drifted --cases examples/cases-offline`) |
+| The GitHub Action's check step, run with bash and the real uv 0.13.10 in a `tg init` repository | the approved build gave verdict passed (exit-code 0); the drifted build gave verdict failed (exit-code 1). GitHub itself was not used |
+| Docker image `trajectory-gate:dev` | built; 421 MB on disk (90.9 MB compressed); `docker compose up --build` became healthy and `/healthz` answered from the host with the stand-in model reported |
+
+Machine: AMD EPYC 9J14 96-Core Processor (8 cores available), 31 GB memory, Ubuntu 24.04.5 LTS (kernel 7.0.0-1013-oracle), Python 3.15.2, Docker 29.10.1.
+
+## What has been measured (2026-11-20)
 
 These are properties of the build on the machine below, with the rule-based stand-in instead of a model. They are not the study's results.
 
