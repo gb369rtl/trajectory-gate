@@ -29,6 +29,23 @@ Deterministic, offline properties of the build with the rule-based stand-in (`po
 
 Machine: AMD EPYC 9J14 96-Core Processor (8 cores available), 31 GB memory, Ubuntu 24.04.5 LTS (kernel 7.0.0-1013-oracle), Python 3.15.2, Docker 29.10.1.
 
+## Offline re-run after the problem-fit work (2026-11-27)
+
+Deterministic, offline properties of the build with the rule-based stand-in (`policy-bot`), after adding the inconclusive verdict, the flaky-case report, baseline models, conversations, tool faults and early stopping. They are not the study's results, and no timing is reported: other jobs shared the machine.
+
+| What | Result |
+|---|---|
+| Test suite | 187 of 187 passed (`uv run pytest`) |
+| Offline check of the sample agent | 30 of 30 cases passed, 150 replays, unchanged (`TG_MODEL=policy-bot uv run tg check --cases examples/cases-offline`) |
+| Offline check of the drifted build | 24 of 30 cases failed, 150 replays, unchanged; these cases have no baseline, so each failing case stops at 5 runs as before (`--agent trajectory_gate.sample.drifted`) |
+| Early stopping, on a copy of the 30 cases calibrated with the stand-in (`tg calibrate --runs 30`: 0 deviations in 30 for every case) | the drifted build: 24 of 30 failed with 270 replays and 480 not run; with `early_stop: false`, the same 24 failed with 750 replays. The same case-by-case verdicts both ways |
+| The cases in `examples/cases-extra` (two conversations, two tool faults), unchanged sample | 4 of 4 passed, 20 replays |
+| The wobbly build (rule 1 softened; the stand-in skips the lookup on every seventh replay) on `examples/cases-extra`, three checks in one process | first check 2 failed and 2 passed; second 2 failed, 1 inconclusive, 1 passed; third 1 failed, 2 inconclusive, 1 passed. All four cases are in the flaky-case report. The third is the bundled [examples/reports/wobbly-build](examples/reports/wobbly-build) |
+
+Commands: `TG_MODEL=policy-bot uv run tg calibrate --cases <copy of examples/cases-offline> --runs 30`, then `tg check --agent trajectory_gate.sample.drifted --cases <copy>` with and without `--rules` pointing at a file holding `verdict: {sequence: {early_stop: false}}`.
+
+Machine: as above (AMD EPYC 9J14, 8 cores available, 31 GB, Ubuntu 24.04.5 LTS, Python 3.15.2).
+
 ## What has been measured (2026-11-20)
 
 These are properties of the build on the machine below, with the rule-based stand-in instead of a model. They are not the study's results.
