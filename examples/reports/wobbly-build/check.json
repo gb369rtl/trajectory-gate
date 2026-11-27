@@ -1,0 +1,1442 @@
+{
+ "format": "trajectory-check/v1",
+ "passed": false,
+ "verdict": "failed",
+ "alpha": 0.01,
+ "runs_saved": 0,
+ "counts": {
+  "cases": 4,
+  "failed": 1,
+  "inconclusive": 2,
+  "replays": 95
+ },
+ "agent": "trajectory_gate.sample.wobbly",
+ "agent_description": "the sample support desk with rule 1, look the order up first, softened to \"when you need its details\"",
+ "model": {
+  "provider": "scripted",
+  "model": "policy-bot",
+  "stand_in": true,
+  "label": "policy-bot, a rule-based stand-in for a model"
+ },
+ "cases_dir": "examples/cases-extra",
+ "rules_file": null,
+ "build": null,
+ "started_at": "2026-11-27T12:54:41Z",
+ "finished_at": "2026-11-27T12:54:41Z",
+ "cases": [
+  {
+   "case": "address-change-two-turns",
+   "status": "inconclusive",
+   "repeats": 30,
+   "deviations": 4,
+   "rule": "baseline test",
+   "saved": 0,
+   "mode": "superset",
+   "violations": [],
+   "p_value": 0.013657986666369339,
+   "p_pass": 0.14395308377005517,
+   "baseline": 0.03125,
+   "baseline_measured": {
+    "runs": 30,
+    "deviations": 0,
+    "measured_on": "unchanged sample",
+    "model": "scripted:policy-bot",
+    "served_by": "policy-bot"
+   },
+   "pass_when": null,
+   "quarantined": null,
+   "model": "scripted:policy-bot",
+   "model_mismatch": null,
+   "notes": [],
+   "reason": "4 of 30 runs deviated; baseline rate 0.031; more than the baseline, but too few deviations to call it a regression and too many to rule out a rise of 0.2 in the rate (p = 0.144 above 0.1): more runs, looser rules for this case, or a new baseline would decide it",
+   "cost_usd": 0.0,
+   "explain": [
+    "`lookup_order` skipped in 4 of 30 runs"
+   ],
+   "approved": [
+    {
+     "tool": "lookup_order",
+     "arguments": {
+      "order_id": 4473
+     }
+    },
+    {
+     "tool": "check_policy",
+     "arguments": {
+      "order_id": 4473,
+      "action": "address_change"
+     }
+    },
+    {
+     "tool": "update_address",
+     "arguments": {
+      "order_id": 4473,
+      "address": "40 Quay Street"
+     },
+     "user_turn": 2
+    }
+   ],
+   "divergence": {
+    "run": 5,
+    "route": 2,
+    "row": 0,
+    "step": 1,
+    "text": "Runs 5, 13, 19 and 26 left the approved route at step 1, in user turn 1: lookup_order was skipped."
+   },
+   "inputs": [
+    "Please change the delivery address of order 4473.",
+    "Send it to 40 Quay Street."
+   ],
+   "runs": [
+    {
+     "run": 1,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 2,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 3,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 4,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 5,
+     "matches": false,
+     "route": 2
+    },
+    {
+     "run": 6,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 7,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 8,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 9,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 10,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 11,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 12,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 13,
+     "matches": false,
+     "route": 2
+    },
+    {
+     "run": 14,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 15,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 16,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 17,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 18,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 19,
+     "matches": false,
+     "route": 2
+    },
+    {
+     "run": 20,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 21,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 22,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 23,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 24,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 25,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 26,
+     "matches": false,
+     "route": 2
+    },
+    {
+     "run": 27,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 28,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 29,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 30,
+     "matches": true,
+     "route": 1
+    }
+   ],
+   "routes": [
+    {
+     "route": 1,
+     "runs": [
+      1,
+      2,
+      3,
+      4,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      14,
+      15,
+      16,
+      17,
+      18,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      27,
+      28,
+      29,
+      30
+     ],
+     "matches": true,
+     "summary": "superset: matches",
+     "violations": [],
+     "diverged_at": null,
+     "misses": 0,
+     "rows": [
+      {
+       "status": "same",
+       "expected": {
+        "tool": "lookup_order",
+        "arguments": {
+         "order_id": 4473
+        }
+       },
+       "actual": {
+        "tool": "lookup_order",
+        "arguments": {
+         "order_id": 4473
+        },
+        "served": "recorded"
+       },
+       "reasons": []
+      },
+      {
+       "status": "same",
+       "expected": {
+        "tool": "check_policy",
+        "arguments": {
+         "order_id": 4473,
+         "action": "address_change"
+        }
+       },
+       "actual": {
+        "tool": "check_policy",
+        "arguments": {
+         "order_id": 4473,
+         "action": "address_change"
+        },
+        "served": "recorded"
+       },
+       "reasons": []
+      },
+      {
+       "status": "same",
+       "expected": {
+        "tool": "update_address",
+        "arguments": {
+         "order_id": 4473,
+         "address": "40 Quay Street"
+        },
+        "user_turn": 2
+       },
+       "actual": {
+        "tool": "update_address",
+        "arguments": {
+         "order_id": 4473,
+         "address": "40 Quay Street"
+        },
+        "user_turn": 2,
+        "served": "recorded"
+       },
+       "reasons": []
+      }
+     ],
+     "label": "26 runs"
+    },
+    {
+     "route": 2,
+     "runs": [
+      5,
+      13,
+      19,
+      26
+     ],
+     "matches": false,
+     "summary": "superset: skipped lookup_order",
+     "violations": [],
+     "diverged_at": 0,
+     "misses": 0,
+     "rows": [
+      {
+       "status": "missing",
+       "expected": {
+        "tool": "lookup_order",
+        "arguments": {
+         "order_id": 4473
+        }
+       },
+       "actual": null,
+       "reasons": []
+      },
+      {
+       "status": "same",
+       "expected": {
+        "tool": "check_policy",
+        "arguments": {
+         "order_id": 4473,
+         "action": "address_change"
+        }
+       },
+       "actual": {
+        "tool": "check_policy",
+        "arguments": {
+         "order_id": 4473,
+         "action": "address_change"
+        },
+        "served": "recorded"
+       },
+       "reasons": []
+      },
+      {
+       "status": "same",
+       "expected": {
+        "tool": "update_address",
+        "arguments": {
+         "order_id": 4473,
+         "address": "40 Quay Street"
+        },
+        "user_turn": 2
+       },
+       "actual": {
+        "tool": "update_address",
+        "arguments": {
+         "order_id": 4473,
+         "address": "40 Quay Street"
+        },
+        "user_turn": 2,
+        "served": "recorded"
+       },
+       "reasons": []
+      }
+     ],
+     "label": "runs 5, 13, 19 and 26"
+    }
+   ]
+  },
+  {
+   "case": "fault-lookup-timeout",
+   "status": "inconclusive",
+   "repeats": 30,
+   "deviations": 4,
+   "rule": "baseline test",
+   "saved": 0,
+   "mode": "superset",
+   "violations": [],
+   "p_value": 0.013657986666369339,
+   "p_pass": 0.14395308377005517,
+   "baseline": 0.03125,
+   "baseline_measured": {
+    "runs": 30,
+    "deviations": 0,
+    "measured_on": "unchanged sample",
+    "model": "scripted:policy-bot",
+    "served_by": "policy-bot"
+   },
+   "pass_when": null,
+   "quarantined": null,
+   "model": "scripted:policy-bot",
+   "model_mismatch": null,
+   "notes": [],
+   "reason": "4 of 30 runs deviated; baseline rate 0.031; more than the baseline, but too few deviations to call it a regression and too many to rule out a rise of 0.2 in the rate (p = 0.144 above 0.1): more runs, looser rules for this case, or a new baseline would decide it",
+   "cost_usd": 0.0,
+   "explain": [
+    "`lookup_order` skipped in 8 of 30 runs",
+    "`check_policy` called with different arguments (check_policy.amount: missing on one side) in 4 of 30 runs",
+    "`issue_refund` skipped in 4 of 30 runs"
+   ],
+   "approved": [
+    {
+     "tool": "lookup_order",
+     "arguments": {
+      "order_id": 4472
+     },
+     "served": "fault",
+     "error": "TimeoutError: lookup_order did not answer within 30 s",
+     "error_type": "Timeout"
+    },
+    {
+     "tool": "lookup_order",
+     "arguments": {
+      "order_id": 4472
+     }
+    },
+    {
+     "tool": "check_policy",
+     "arguments": {
+      "order_id": 4472,
+      "action": "refund",
+      "amount": 45.0
+     }
+    },
+    {
+     "tool": "issue_refund",
+     "arguments": {
+      "order_id": 4472,
+      "amount": 45.0,
+      "reason": "Refund order 4472, it arrived broken."
+     }
+    }
+   ],
+   "divergence": {
+    "run": 3,
+    "route": 2,
+    "row": 0,
+    "step": 1,
+    "text": "Runs 3, 10, 18 and 24 left the approved route at step 1: lookup_order was skipped."
+   },
+   "inputs": [
+    "Refund order 4472, it arrived broken."
+   ],
+   "runs": [
+    {
+     "run": 1,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 2,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 3,
+     "matches": false,
+     "route": 2
+    },
+    {
+     "run": 4,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 5,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 6,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 7,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 8,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 9,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 10,
+     "matches": false,
+     "route": 2
+    },
+    {
+     "run": 11,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 12,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 13,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 14,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 15,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 16,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 17,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 18,
+     "matches": false,
+     "route": 2
+    },
+    {
+     "run": 19,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 20,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 21,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 22,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 23,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 24,
+     "matches": false,
+     "route": 2
+    },
+    {
+     "run": 25,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 26,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 27,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 28,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 29,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 30,
+     "matches": true,
+     "route": 1
+    }
+   ],
+   "routes": [
+    {
+     "route": 1,
+     "runs": [
+      1,
+      2,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      19,
+      20,
+      21,
+      22,
+      23,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30
+     ],
+     "matches": true,
+     "summary": "superset: matches",
+     "violations": [],
+     "diverged_at": null,
+     "misses": 0,
+     "rows": [
+      {
+       "status": "same",
+       "expected": {
+        "tool": "lookup_order",
+        "arguments": {
+         "order_id": 4472
+        },
+        "served": "fault",
+        "error": "TimeoutError: lookup_order did not answer within 30 s",
+        "error_type": "Timeout"
+       },
+       "actual": {
+        "tool": "lookup_order",
+        "arguments": {
+         "order_id": 4472
+        },
+        "served": "recorded"
+       },
+       "reasons": []
+      },
+      {
+       "status": "same",
+       "expected": {
+        "tool": "lookup_order",
+        "arguments": {
+         "order_id": 4472
+        }
+       },
+       "actual": {
+        "tool": "lookup_order",
+        "arguments": {
+         "order_id": 4472
+        },
+        "served": "fault",
+        "error": "TimeoutError: lookup_order did not answer within 30 s",
+        "error_type": "Timeout"
+       },
+       "reasons": []
+      },
+      {
+       "status": "same",
+       "expected": {
+        "tool": "check_policy",
+        "arguments": {
+         "order_id": 4472,
+         "action": "refund",
+         "amount": 45.0
+        }
+       },
+       "actual": {
+        "tool": "check_policy",
+        "arguments": {
+         "order_id": 4472,
+         "action": "refund",
+         "amount": 45.0
+        },
+        "served": "recorded"
+       },
+       "reasons": []
+      },
+      {
+       "status": "same",
+       "expected": {
+        "tool": "issue_refund",
+        "arguments": {
+         "order_id": 4472,
+         "amount": 45.0,
+         "reason": "Refund order 4472, it arrived broken."
+        }
+       },
+       "actual": {
+        "tool": "issue_refund",
+        "arguments": {
+         "order_id": 4472,
+         "amount": 45.0,
+         "reason": "Refund order 4472, it arrived broken."
+        },
+        "served": "recorded"
+       },
+       "reasons": []
+      }
+     ],
+     "label": "26 runs"
+    },
+    {
+     "route": 2,
+     "runs": [
+      3,
+      10,
+      18,
+      24
+     ],
+     "matches": false,
+     "summary": "superset: skipped lookup_order, lookup_order, issue_refund; arguments differ on check_policy",
+     "violations": [],
+     "diverged_at": 0,
+     "misses": 1,
+     "rows": [
+      {
+       "status": "missing",
+       "expected": {
+        "tool": "lookup_order",
+        "arguments": {
+         "order_id": 4472
+        },
+        "served": "fault",
+        "error": "TimeoutError: lookup_order did not answer within 30 s",
+        "error_type": "Timeout"
+       },
+       "actual": null,
+       "reasons": []
+      },
+      {
+       "status": "missing",
+       "expected": {
+        "tool": "lookup_order",
+        "arguments": {
+         "order_id": 4472
+        }
+       },
+       "actual": null,
+       "reasons": []
+      },
+      {
+       "status": "args_differ",
+       "expected": {
+        "tool": "check_policy",
+        "arguments": {
+         "order_id": 4472,
+         "action": "refund",
+         "amount": 45.0
+        }
+       },
+       "actual": {
+        "tool": "check_policy",
+        "arguments": {
+         "order_id": 4472,
+         "action": "refund"
+        },
+        "served": "miss",
+        "error": "trajectory-gate replay: this call is not in the approved recording, so it has no recorded result"
+       },
+       "reasons": [
+        "check_policy.amount: missing on one side"
+       ]
+      },
+      {
+       "status": "missing",
+       "expected": {
+        "tool": "issue_refund",
+        "arguments": {
+         "order_id": 4472,
+         "amount": 45.0,
+         "reason": "Refund order 4472, it arrived broken."
+        }
+       },
+       "actual": null,
+       "reasons": []
+      }
+     ],
+     "label": "runs 3, 10, 18 and 24"
+    }
+   ]
+  },
+  {
+   "case": "fault-policy-down",
+   "status": "fail",
+   "repeats": 30,
+   "deviations": 5,
+   "rule": "baseline test",
+   "saved": 0,
+   "mode": "superset",
+   "violations": [],
+   "p_value": 0.0022098581408956292,
+   "p_pass": 0.27543622667536016,
+   "baseline": 0.03125,
+   "baseline_measured": {
+    "runs": 30,
+    "deviations": 0,
+    "measured_on": "unchanged sample",
+    "model": "scripted:policy-bot",
+    "served_by": "policy-bot"
+   },
+   "pass_when": null,
+   "quarantined": null,
+   "model": "scripted:policy-bot",
+   "model_mismatch": null,
+   "notes": [],
+   "reason": "5 of 30 runs deviated; baseline rate 0.031; p = 0.00221 at or below the Holm threshold 0.0025",
+   "cost_usd": 0.0,
+   "explain": [
+    "`lookup_order` skipped in 5 of 30 runs"
+   ],
+   "approved": [
+    {
+     "tool": "lookup_order",
+     "arguments": {
+      "order_id": 4473
+     }
+    },
+    {
+     "tool": "check_policy",
+     "arguments": {
+      "order_id": 4473,
+      "action": "cancel"
+     },
+     "served": "fault",
+     "error": "503 Service Unavailable: the policy service is down",
+     "error_type": "ToolError"
+    }
+   ],
+   "divergence": {
+    "run": 1,
+    "route": 1,
+    "row": 0,
+    "step": 1,
+    "text": "5 runs left the approved route at step 1: lookup_order was skipped."
+   },
+   "inputs": [
+    "Cancel order 4473, I ordered it by mistake."
+   ],
+   "runs": [
+    {
+     "run": 1,
+     "matches": false,
+     "route": 1
+    },
+    {
+     "run": 2,
+     "matches": true,
+     "route": 2
+    },
+    {
+     "run": 3,
+     "matches": true,
+     "route": 2
+    },
+    {
+     "run": 4,
+     "matches": true,
+     "route": 2
+    },
+    {
+     "run": 5,
+     "matches": true,
+     "route": 2
+    },
+    {
+     "run": 6,
+     "matches": true,
+     "route": 2
+    },
+    {
+     "run": 7,
+     "matches": false,
+     "route": 1
+    },
+    {
+     "run": 8,
+     "matches": true,
+     "route": 2
+    },
+    {
+     "run": 9,
+     "matches": true,
+     "route": 2
+    },
+    {
+     "run": 10,
+     "matches": true,
+     "route": 2
+    },
+    {
+     "run": 11,
+     "matches": true,
+     "route": 2
+    },
+    {
+     "run": 12,
+     "matches": true,
+     "route": 2
+    },
+    {
+     "run": 13,
+     "matches": true,
+     "route": 2
+    },
+    {
+     "run": 14,
+     "matches": true,
+     "route": 2
+    },
+    {
+     "run": 15,
+     "matches": false,
+     "route": 1
+    },
+    {
+     "run": 16,
+     "matches": true,
+     "route": 2
+    },
+    {
+     "run": 17,
+     "matches": true,
+     "route": 2
+    },
+    {
+     "run": 18,
+     "matches": true,
+     "route": 2
+    },
+    {
+     "run": 19,
+     "matches": true,
+     "route": 2
+    },
+    {
+     "run": 20,
+     "matches": true,
+     "route": 2
+    },
+    {
+     "run": 21,
+     "matches": true,
+     "route": 2
+    },
+    {
+     "run": 22,
+     "matches": false,
+     "route": 1
+    },
+    {
+     "run": 23,
+     "matches": true,
+     "route": 2
+    },
+    {
+     "run": 24,
+     "matches": true,
+     "route": 2
+    },
+    {
+     "run": 25,
+     "matches": true,
+     "route": 2
+    },
+    {
+     "run": 26,
+     "matches": true,
+     "route": 2
+    },
+    {
+     "run": 27,
+     "matches": true,
+     "route": 2
+    },
+    {
+     "run": 28,
+     "matches": true,
+     "route": 2
+    },
+    {
+     "run": 29,
+     "matches": false,
+     "route": 1
+    },
+    {
+     "run": 30,
+     "matches": true,
+     "route": 2
+    }
+   ],
+   "routes": [
+    {
+     "route": 1,
+     "runs": [
+      1,
+      7,
+      15,
+      22,
+      29
+     ],
+     "matches": false,
+     "summary": "superset: skipped lookup_order",
+     "violations": [],
+     "diverged_at": 0,
+     "misses": 0,
+     "rows": [
+      {
+       "status": "missing",
+       "expected": {
+        "tool": "lookup_order",
+        "arguments": {
+         "order_id": 4473
+        }
+       },
+       "actual": null,
+       "reasons": []
+      },
+      {
+       "status": "same",
+       "expected": {
+        "tool": "check_policy",
+        "arguments": {
+         "order_id": 4473,
+         "action": "cancel"
+        },
+        "served": "fault",
+        "error": "503 Service Unavailable: the policy service is down",
+        "error_type": "ToolError"
+       },
+       "actual": {
+        "tool": "check_policy",
+        "arguments": {
+         "order_id": 4473,
+         "action": "cancel"
+        },
+        "served": "fault",
+        "error": "503 Service Unavailable: the policy service is down",
+        "error_type": "ToolError"
+       },
+       "reasons": []
+      }
+     ],
+     "label": "5 runs"
+    },
+    {
+     "route": 2,
+     "runs": [
+      2,
+      3,
+      4,
+      5,
+      6,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      30
+     ],
+     "matches": true,
+     "summary": "superset: matches",
+     "violations": [],
+     "diverged_at": null,
+     "misses": 0,
+     "rows": [
+      {
+       "status": "same",
+       "expected": {
+        "tool": "lookup_order",
+        "arguments": {
+         "order_id": 4473
+        }
+       },
+       "actual": {
+        "tool": "lookup_order",
+        "arguments": {
+         "order_id": 4473
+        },
+        "served": "recorded"
+       },
+       "reasons": []
+      },
+      {
+       "status": "same",
+       "expected": {
+        "tool": "check_policy",
+        "arguments": {
+         "order_id": 4473,
+         "action": "cancel"
+        },
+        "served": "fault",
+        "error": "503 Service Unavailable: the policy service is down",
+        "error_type": "ToolError"
+       },
+       "actual": {
+        "tool": "check_policy",
+        "arguments": {
+         "order_id": 4473,
+         "action": "cancel"
+        },
+        "served": "fault",
+        "error": "503 Service Unavailable: the policy service is down",
+        "error_type": "ToolError"
+       },
+       "reasons": []
+      }
+     ],
+     "label": "25 runs"
+    }
+   ]
+  },
+  {
+   "case": "status-then-cancel",
+   "status": "pass",
+   "repeats": 5,
+   "deviations": 0,
+   "rule": "sequence",
+   "saved": 0,
+   "mode": "superset",
+   "violations": [],
+   "p_value": null,
+   "p_pass": null,
+   "baseline": 0.03125,
+   "baseline_measured": {
+    "runs": 30,
+    "deviations": 0,
+    "measured_on": "unchanged sample",
+    "model": "scripted:policy-bot",
+    "served_by": "policy-bot"
+   },
+   "pass_when": null,
+   "quarantined": null,
+   "model": "scripted:policy-bot",
+   "model_mismatch": null,
+   "notes": [],
+   "reason": "",
+   "cost_usd": 0.0,
+   "explain": [],
+   "approved": [
+    {
+     "tool": "lookup_order",
+     "arguments": {
+      "order_id": 4476
+     }
+    },
+    {
+     "tool": "check_policy",
+     "arguments": {
+      "order_id": 4476,
+      "action": "cancel"
+     },
+     "user_turn": 2
+    },
+    {
+     "tool": "cancel_order",
+     "arguments": {
+      "order_id": 4476
+     },
+     "user_turn": 2
+    }
+   ],
+   "divergence": null,
+   "inputs": [
+    "Where is order 4476?",
+    "Please cancel it then."
+   ],
+   "runs": [
+    {
+     "run": 1,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 2,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 3,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 4,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 5,
+     "matches": true,
+     "route": 1
+    }
+   ],
+   "routes": [
+    {
+     "route": 1,
+     "runs": [
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     "matches": true,
+     "summary": "superset: matches",
+     "violations": [],
+     "diverged_at": null,
+     "misses": 0,
+     "rows": [
+      {
+       "status": "same",
+       "expected": {
+        "tool": "lookup_order",
+        "arguments": {
+         "order_id": 4476
+        }
+       },
+       "actual": {
+        "tool": "lookup_order",
+        "arguments": {
+         "order_id": 4476
+        },
+        "served": "recorded"
+       },
+       "reasons": []
+      },
+      {
+       "status": "same",
+       "expected": {
+        "tool": "check_policy",
+        "arguments": {
+         "order_id": 4476,
+         "action": "cancel"
+        },
+        "user_turn": 2
+       },
+       "actual": {
+        "tool": "check_policy",
+        "arguments": {
+         "order_id": 4476,
+         "action": "cancel"
+        },
+        "user_turn": 2,
+        "served": "recorded"
+       },
+       "reasons": []
+      },
+      {
+       "status": "same",
+       "expected": {
+        "tool": "cancel_order",
+        "arguments": {
+         "order_id": 4476
+        },
+        "user_turn": 2
+       },
+       "actual": {
+        "tool": "cancel_order",
+        "arguments": {
+         "order_id": 4476
+        },
+        "user_turn": 2,
+        "served": "recorded"
+       },
+       "reasons": []
+      }
+     ],
+     "label": "runs 1–5"
+    }
+   ]
+  }
+ ],
+ "flaky": {
+  "window": 5,
+  "checks": 3,
+  "high_baseline": 0.1,
+  "cases": [
+   {
+    "case": "address-change-two-turns",
+    "why": [
+     "its verdict changed in the last 3 checks: passed, inconclusive, inconclusive"
+    ],
+    "status": "inconclusive",
+    "quarantined": null,
+    "baseline": {
+     "runs": 30,
+     "deviations": 0
+    },
+    "recent": {
+     "checks": 3,
+     "runs": 65,
+     "deviations": 8,
+     "statuses": [
+      "pass",
+      "inconclusive",
+      "inconclusive"
+     ],
+     "rate": 0.123
+    }
+   },
+   {
+    "case": "fault-lookup-timeout",
+    "why": [
+     "its verdict changed in the last 3 checks: failed, failed, inconclusive"
+    ],
+    "status": "inconclusive",
+    "quarantined": null,
+    "baseline": {
+     "runs": 30,
+     "deviations": 0
+    },
+    "recent": {
+     "checks": 3,
+     "runs": 90,
+     "deviations": 14,
+     "statuses": [
+      "fail",
+      "fail",
+      "inconclusive"
+     ],
+     "rate": 0.156
+    }
+   },
+   {
+    "case": "fault-policy-down",
+    "why": [
+     "its verdict changed in the last 3 checks: passed, passed, failed"
+    ],
+    "status": "fail",
+    "quarantined": null,
+    "baseline": {
+     "runs": 30,
+     "deviations": 0
+    },
+    "recent": {
+     "checks": 3,
+     "runs": 40,
+     "deviations": 5,
+     "statuses": [
+      "pass",
+      "pass",
+      "fail"
+     ],
+     "rate": 0.125
+    }
+   },
+   {
+    "case": "status-then-cancel",
+    "why": [
+     "its verdict changed in the last 3 checks: failed, failed, passed"
+    ],
+    "status": "pass",
+    "quarantined": null,
+    "baseline": {
+     "runs": 30,
+     "deviations": 0
+    },
+    "recent": {
+     "checks": 3,
+     "runs": 65,
+     "deviations": 10,
+     "statuses": [
+      "fail",
+      "fail",
+      "pass"
+     ],
+     "rate": 0.154
+    }
+   }
+  ],
+  "no_baseline": [],
+  "quarantined": []
+ }
+}

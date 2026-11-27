@@ -367,4 +367,12 @@ run 4     lookup_order ── ··········   ── issue_refund
 
 If the new behaviour is right, re-record it with `uv run tg record --cases examples/cases-offline --case refund-typo` and ask a reviewer to approve the new file.
 
+<details><summary>Cases that make this gate noisy: 30 with no baseline</summary>
+
+No baseline, so any deviation fails them: address-cancelled, address-placed-small, address-placed, address-shipped, address-unknown, cancel-already-cancelled, cancel-and-refund, cancel-placed-large, cancel-placed, cancel-shipped, cancel-unknown, refund-already-refunded and 18 more. Measure one on main with `tg calibrate --cases examples/cases-offline --runs 30`.
+
+To take a case out of the gate while it is fixed, add `verdict: {quarantine: "why"}` to its rules file; the change is reviewed like any other.
+
+</details>
+
 <sub>150 replays across 30 cases · $0.00 · alpha 0.01</sub>

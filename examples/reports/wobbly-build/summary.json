@@ -1,0 +1,68 @@
+{
+  "passed": false,
+  "verdict": "failed",
+  "alpha": 0.01,
+  "runs_saved": 0,
+  "cases": [
+    {
+      "case": "address-change-two-turns",
+      "status": "inconclusive",
+      "repeats": 30,
+      "deviations": 4,
+      "violations": [],
+      "p_value": 0.013657986666369339,
+      "p_pass": 0.14395308377005517,
+      "baseline": 0.03125,
+      "reason": "4 of 30 runs deviated; baseline rate 0.031; more than the baseline, but too few deviations to call it a regression and too many to rule out a rise of 0.2 in the rate (p = 0.144 above 0.1): more runs, looser rules for this case, or a new baseline would decide it",
+      "cost_usd": 0.0,
+      "model": "scripted:policy-bot",
+      "model_mismatch": null,
+      "notes": []
+    },
+    {
+      "case": "fault-lookup-timeout",
+      "status": "inconclusive",
+      "repeats": 30,
+      "deviations": 4,
+      "violations": [],
+      "p_value": 0.013657986666369339,
+      "p_pass": 0.14395308377005517,
+      "baseline": 0.03125,
+      "reason": "4 of 30 runs deviated; baseline rate 0.031; more than the baseline, but too few deviations to call it a regression and too many to rule out a rise of 0.2 in the rate (p = 0.144 above 0.1): more runs, looser rules for this case, or a new baseline would decide it",
+      "cost_usd": 0.0,
+      "model": "scripted:policy-bot",
+      "model_mismatch": null,
+      "notes": []
+    },
+    {
+      "case": "fault-policy-down",
+      "status": "fail",
+      "repeats": 30,
+      "deviations": 5,
+      "violations": [],
+      "p_value": 0.0022098581408956292,
+      "p_pass": 0.27543622667536016,
+      "baseline": 0.03125,
+      "reason": "5 of 30 runs deviated; baseline rate 0.031; p = 0.00221 at or below the Holm threshold 0.0025",
+      "cost_usd": 0.0,
+      "model": "scripted:policy-bot",
+      "model_mismatch": null,
+      "notes": []
+    },
+    {
+      "case": "status-then-cancel",
+      "status": "pass",
+      "repeats": 5,
+      "deviations": 0,
+      "violations": [],
+      "p_value": null,
+      "p_pass": null,
+      "baseline": 0.03125,
+      "reason": "",
+      "cost_usd": 0.0,
+      "model": "scripted:policy-bot",
+      "model_mismatch": null,
+      "notes": []
+    }
+  ]
+}

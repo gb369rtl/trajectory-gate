@@ -8,3 +8,5 @@ faults:
     message: "503 Service Unavailable: the policy service is down"
     then: report
 must_not_call: [cancel_order]
+# Measured with tg calibrate --runs 30 on the unchanged sample (stand-in), 2026-11-27.
+baseline: {runs: 30, deviations: 0, measured_on: unchanged sample, model: "scripted:policy-bot", served_by: policy-bot}

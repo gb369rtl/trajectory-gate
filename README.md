@@ -214,6 +214,14 @@ TG_MODEL=policy-bot uv run tg check --cases examples/cases-offline
 
 All 30 cases pass, and `tg-report/` gets `comment.md`, `summary.json`, `check.json` and `report.html`. `trajectory_gate.sample.drifted` is the same agent with rule 2 of its policy deleted; `--agent trajectory_gate.sample.drifted` shows a failing check, and [examples/reports/drifted-build](examples/reports/drifted-build) is that report (`comment.md` is what the pull request would get).
 
+[examples/cases-extra](examples/cases-extra) holds the cases the study's 30 do not cover: two conversations and two tool faults, each calibrated (0 deviations in 30 runs on the stand-in). `trajectory_gate.sample.wobbly` is the sample with rule 1 softened to "look up the order when you need its details"; under the stand-in it skips the lookup on every seventh replay, so its cases deviate a little more than their baselines. [examples/reports/wobbly-build](examples/reports/wobbly-build) is three such checks run one after another: the last has a failed, two inconclusive and a passing case, and all four are in the flaky-case report because their verdicts changed between the checks.
+
+```
+uv run tg serve --cases examples/cases-extra --report-dir examples/reports/wobbly-build
+TG_MODEL=policy-bot uv run tg check --cases examples/cases-extra                                       # all 4 pass
+TG_MODEL=policy-bot uv run tg check --cases examples/cases-extra --agent trajectory_gate.sample.wobbly  # exit 1 here; repeated in one tg serve, the verdicts move
+```
+
 ## Gate your own agent
 
 Write a module with `agent()` returning a `ToolAgent` (or anything with the same `run(input, tools)` shape), plus `live_tools()` and `cases()` for recording, then:
@@ -253,7 +261,7 @@ They cover the format and its schema, recording and OTel import, replay with mis
 
 ```
 action.yml         the GitHub Action;  Dockerfile, compose.yaml  the image and the viewer
-examples/          approved recordings, a drifted build's report, an example workflow
+examples/          approved recordings (cases-offline, cases-extra), two real check reports, an example workflow
 src/trajectory_gate/
   recording.py     trajectory-recording/v1 (schema in schemas/)
   harness.py       the tool seam, the recorder and a plain tool-using agent
@@ -267,7 +275,9 @@ src/trajectory_gate/
   scaffold.py      tg init;  targets.py  loading the agent and naming its model
   server.py        tg serve: routes, the check runner;  pages.py  its pages
   static/          theme.css, app.css, app.js, Overpass fonts (OFL)
-  sample/          the support-desk agent, its 30 cases, the rule-based stand-in and a drifted build
+  sample/          the support-desk agent, its 30 cases, the rule-based stand-in, a drifted and a wobbly build,
+                   and more cases (conversations, tool faults) in more.py
+  flaky.py         check history and the flaky-case report;  faults.py  declared tool faults
   study/           the fixed mutations and the study runner
   llm/             one interface over Anthropic, OpenAI, Gemini and OpenRouter (vendored)
 ```
