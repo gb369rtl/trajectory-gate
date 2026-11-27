@@ -1,0 +1,84 @@
+# Tests, the Docker image, and the GitHub Action run against this repository's own examples.
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+      - name: Install (Python from .python-version)
+        run: uv sync --frozen
+      - name: Tests
+        run: uv run pytest
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - name: Build the image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          push: false
+          tags: trajectory-gate:dev
+      - name: The viewer starts and answers /healthz with no key
+        run: |
+          docker run -d --name tg -p 127.0.0.1:8070:8070 trajectory-gate:dev
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8070/healthz; then exit 0; fi
+            sleep 1
+          done
+          docker logs tg
+          exit 1
+      - name: tg check runs from the image
+        run: docker run --rm -e TG_MODEL=policy-bot trajectory-gate:dev check --cases examples/cases-offline --report-dir /tmp/r
+
+  action:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: The action passes the approved build
+        id: pass
+        uses: ./
+        with:
+          cases: examples/cases-offline
+          model: policy-bot
+          comment: "false"
+          artifact-name: report-approved-build
+      - name: The action fails a drifted build
+        id: drift
+        continue-on-error: true
+        uses: ./
+        with:
+          cases: examples/cases-offline
+          agent: trajectory_gate.sample.drifted
+          model: policy-bot
+          report-path: tg-report-drifted
+          comment: "false"
+          artifact-name: report-drifted-build
+      - name: Both verdicts came out as they should
+        env:
+          PASS_CODE: ${{ steps.pass.outputs.exit-code }}
+          DRIFT_CODE: ${{ steps.drift.outputs.exit-code }}
+          DRIFT_OUTCOME: ${{ steps.drift.outcome }}
+        run: |
+          test "$PASS_CODE" = 0
+          test "$DRIFT_CODE" = 1
+          test "$DRIFT_OUTCOME" = failure
