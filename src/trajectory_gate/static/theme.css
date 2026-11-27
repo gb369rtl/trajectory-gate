@@ -52,7 +52,9 @@ tr[aria-current] td{font-weight:700;border-bottom:2px solid var(--ink)}
 .flaky-report{border-top:2px solid var(--ink);padding-top:12px;margin-top:24px}
 table.flaky{min-width:640px}
 table.flaky td{vertical-align:top;padding-top:6px;padding-bottom:6px;height:auto}
-table.flaky td.mono{white-space:nowrap;letter-spacing:2px}
+.flaky-report .after{margin-top:12px;color:var(--ink-2)}
+table.flaky td.seq{white-space:nowrap}
+table.flaky td.seq span{margin-right:6px;font-size:15px}
 
 /* Cases in the static report */
 details.case{border-top:2px solid var(--ink);padding:12px 0 24px}

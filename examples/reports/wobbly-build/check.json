@@ -21,8 +21,8 @@
  "cases_dir": "examples/cases-extra",
  "rules_file": null,
  "build": null,
- "started_at": "2026-11-27T12:54:41Z",
- "finished_at": "2026-11-27T12:54:41Z",
+ "started_at": "2026-11-27T12:58:03Z",
+ "finished_at": "2026-11-27T12:58:03Z",
  "cases": [
   {
    "case": "address-change-two-turns",
@@ -471,11 +471,11 @@
     }
    ],
    "divergence": {
-    "run": 3,
+    "run": 2,
     "route": 2,
     "row": 0,
     "step": 1,
-    "text": "Runs 3, 10, 18 and 24 left the approved route at step 1: lookup_order was skipped."
+    "text": "Runs 2, 10, 17 and 24 left the approved route at step 1: lookup_order was skipped."
    },
    "inputs": [
     "Refund order 4472, it arrived broken."
@@ -488,13 +488,13 @@
     },
     {
      "run": 2,
-     "matches": true,
-     "route": 1
+     "matches": false,
+     "route": 2
     },
     {
      "run": 3,
-     "matches": false,
-     "route": 2
+     "matches": true,
+     "route": 1
     },
     {
      "run": 4,
@@ -563,13 +563,13 @@
     },
     {
      "run": 17,
-     "matches": true,
-     "route": 1
+     "matches": false,
+     "route": 2
     },
     {
      "run": 18,
-     "matches": false,
-     "route": 2
+     "matches": true,
+     "route": 1
     },
     {
      "run": 19,
@@ -637,7 +637,7 @@
      "route": 1,
      "runs": [
       1,
-      2,
+      3,
       4,
       5,
       6,
@@ -650,7 +650,7 @@
       14,
       15,
       16,
-      17,
+      18,
       19,
       20,
       21,
@@ -685,7 +685,9 @@
         "arguments": {
          "order_id": 4472
         },
-        "served": "recorded"
+        "served": "fault",
+        "error": "TimeoutError: lookup_order did not answer within 30 s",
+        "error_type": "Timeout"
        },
        "reasons": []
       },
@@ -702,9 +704,7 @@
         "arguments": {
          "order_id": 4472
         },
-        "served": "fault",
-        "error": "TimeoutError: lookup_order did not answer within 30 s",
-        "error_type": "Timeout"
+        "served": "recorded"
        },
        "reasons": []
       },
@@ -756,9 +756,9 @@
     {
      "route": 2,
      "runs": [
-      3,
+      2,
       10,
-      18,
+      17,
       24
      ],
      "matches": false,
@@ -829,7 +829,7 @@
        "reasons": []
       }
      ],
-     "label": "runs 3, 10, 18 and 24"
+     "label": "runs 2, 10, 17 and 24"
     }
    ]
   },
@@ -998,13 +998,13 @@
     },
     {
      "run": 22,
-     "matches": false,
-     "route": 1
+     "matches": true,
+     "route": 2
     },
     {
      "run": 23,
-     "matches": true,
-     "route": 2
+     "matches": false,
+     "route": 1
     },
     {
      "run": 24,
@@ -1049,7 +1049,7 @@
       1,
       7,
       15,
-      22,
+      23,
       29
      ],
      "matches": false,
@@ -1117,7 +1117,7 @@
       19,
       20,
       21,
-      23,
+      22,
       24,
       25,
       26,

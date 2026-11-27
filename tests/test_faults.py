@@ -137,3 +137,15 @@ def test_a_build_that_never_calls_the_faulted_tool_is_judged_on_its_route(tmp_pa
     assert v.status == "fail" and "the agent must retry lookup_order, but it did not" not in v.violations  # no lookup at all: no fault met
     where = case_record(v)["divergence"]
     assert "lookup_order was skipped" in where["text"]
+
+
+def test_a_call_and_its_retry_are_paired_in_order_so_the_fault_stays_on_its_step():
+    v = run_case(EXTRA / "fault-lookup-timeout.yaml", unchanged)
+    rows = case_record(v)["routes"][0]["rows"]
+    assert [(r["expected"].get("served"), r["actual"].get("served")) for r in rows[:2]] == [("fault", "fault"), (None, "recorded")]
+
+
+def test_a_fault_label_never_meets_the_signal_on_the_line_below(tmp_path):
+    v = run_suite(EXTRA, lambda: make_agent(policy_bot(skip_lookup=True)), only=["fault-lookup-timeout"]).verdicts[0]
+    svg = route_svg(case_record(v))
+    assert 'height="188"' in svg  # 32 + one route of 80 + 16 + 60: each line sits 16 lower than in a plain diagram

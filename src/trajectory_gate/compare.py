@@ -72,7 +72,7 @@ class Comparison:
 
 
 def _match(expected: list[Call], actual: list[Call], ok: Callable[[Call, Call], bool]) -> dict[int, int]:
-    """Maximum bipartite matching (Kuhn's algorithm): expected index -> actual index."""
+    """Maximum bipartite matching (Kuhn's algorithm, from an in-order greedy start): expected index -> actual index."""
     edges = [[j for j, a in enumerate(actual) if ok(e, a)] for e in expected]
     owner: dict[int, int] = {}
 
@@ -86,8 +86,16 @@ def _match(expected: list[Call], actual: list[Call], ok: Callable[[Call, Call], 
                 return True
         return False
 
+    # First pair each approved call with the first free alike call, in order, so that two identical
+    # calls (a call and its retry) are not paired crosswise; then augment to a maximum matching.
     for i in range(len(expected)):
-        augment(i, set())
+        j = next((j for j in edges[i] if j not in owner), None)
+        if j is not None:
+            owner[j] = i
+    paired = set(owner.values())
+    for i in range(len(expected)):
+        if i not in paired:
+            augment(i, set())
     return {i: j for j, i in owner.items()}
 
 

@@ -16,7 +16,7 @@ approved  lookup_order ── check_policy
 run 1     ··········   ── check_policy
 run 7     ··········   ── check_policy
 run 15    ··········   ── check_policy
-run 22    ··········   ── check_policy
+run 23    ··········   ── check_policy
 ```
 - `lookup_order` skipped in 5 of 30 runs
 
@@ -40,9 +40,9 @@ Re-run the check, give this case looser rules, or run `tg calibrate` if its base
 
 ```text
 approved  lookup_order ── lookup_order ── check_policy  ── issue_refund
-run 3     ··········   ── ··········   ── check_policy* ── ··········
+run 2     ··········   ── ··········   ── check_policy* ── ··········
 run 10    ··········   ── ··········   ── check_policy* ── ··········
-run 18    ··········   ── ··········   ── check_policy* ── ··········
+run 17    ··········   ── ··········   ── check_policy* ── ··········
 run 24    ··········   ── ··········   ── check_policy* ── ··········
 ```
 - `lookup_order` skipped in 8 of 30 runs

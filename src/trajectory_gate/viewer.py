@@ -158,8 +158,9 @@ def route_svg(case: dict[str, Any], *, ids: bool = True, only: int | None = None
     routes = [r for r in case.get("routes") or [] if only is None or r["route"] == only]
     name = slug(case["case"])
     width = X0 + max(len(stations) - 1, 0) * COL + X0
-    height = TOP + len(routes) * ROW + BOTTOM
     talk = len(case.get("inputs") or []) > 1
+    row = ROW + 16 if any(_fault(s) for s in stations) else ROW  # room for the fault's word under a labelled station
+    height = TOP + len(routes) * row + BOTTOM
     labels = [f'<svg class="labels" width="{LABELS}" height="{height}" aria-hidden="true">',
               f'<text class="label" x="8" y="{TOP + 4}">approved</text>']
     spoke = f", in {len(case['inputs'])} user turns" if talk else ""
@@ -175,9 +176,10 @@ def route_svg(case: dict[str, Any], *, ids: bool = True, only: int | None = None
                               fault=_fault(s)))
     first = (case.get("divergence") or {}).get("route")
     for i, route in enumerate(routes, start=1):
-        y = TOP + i * ROW
+        y = TOP + i * row
         who = route["label"]
-        labels.append(f'<text class="label" x="8" y="{y + 4}"><title>{esc(", ".join(map(str, route["runs"])))}</title>{esc(who)}</text>')
+        short = who if len(who) <= 10 else f"{len(route['runs'])} runs"  # the column is narrow; the title has them all
+        labels.append(f'<text class="label" x="8" y="{y + 4}"><title>{esc(who)}</title>{esc(short)}</text>')
         placed = _layout(route["rows"])
         main = [(x, kind) for _, kind, x, _ in placed if kind != "extra"]
         for (x1, k1), (x2, k2) in zip(main, main[1:], strict=False):
@@ -321,7 +323,9 @@ def flaky_table(record: dict[str, Any], *, link: str = "#case-") -> str:
             base = f"{b['deviations']} of {b['runs']}" if b else "none"
             rows.append(f'<tr><td class="case"><a href="{href}">{esc(f["case"])}</a>{tag}</td><td>{esc("; ".join(f["why"]))}</td>'
                         f'<td class="num">{esc(base)}</td>'
-                        f'<td class="mono" aria-label="{esc(", ".join(r["statuses"]))}">{esc(statuses_text(r["statuses"]))}</td>'
+                        f'<td class="mono seq" aria-label="{esc(", ".join(STATE_WORD.get(x, x) for x in r["statuses"]))}">'
+                        + "".join(f'<span class="{esc(x)}" title="{esc(STATE_WORD.get(x, x))}">{esc(statuses_text([x]))}</span>' for x in r["statuses"])
+                        + "</td>"
                         f'<td class="num">{r["deviations"]} of {r["runs"]}</td></tr>')
         parts.append(f"<p>Over the last {flaky['checks']} check(s) of this agent and model, oldest first.</p>"
                      "<div class='table-scroll'><table class='flaky'><thead><tr><th scope='col'>Case</th><th scope='col'>Why it is listed</th>"
