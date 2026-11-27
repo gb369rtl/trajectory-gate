@@ -121,13 +121,14 @@ def _signal(x: float, y: float) -> str:
             f'<rect class="aspect" x="{x - 6}" y="{y - 38}" width="12" height="16"/></g>')
 
 
-def route_svg(case: dict[str, Any], *, ids: bool = True) -> str:
+def route_svg(case: dict[str, Any], *, ids: bool = True, only: int | None = None) -> str:
     """The approved line, then one line per distinct route the runs took, labelled with its runs.
 
     Labels sit in their own column so they stay put while the line scrolls sideways.
+    `only` draws just that route under the approved line.
     """
     stations = case.get("approved") or []
-    routes = case.get("routes") or []
+    routes = [r for r in case.get("routes") or [] if only is None or r["route"] == only]
     name = slug(case["case"])
     width = X0 + max(len(stations) - 1, 0) * COL + X0
     height = TOP + len(routes) * ROW + BOTTOM
@@ -229,7 +230,7 @@ def ordered(record: dict[str, Any]) -> list[dict[str, Any]]:
     return sorted(record["cases"], key=lambda v: (v["status"] == "pass", v["case"]))
 
 
-def _when(record: dict[str, Any]) -> str:
+def when_text(record: dict[str, Any]) -> str:
     stamp = record.get("finished_at")
     if not stamp:
         return datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
@@ -276,7 +277,7 @@ def render(record: Any, *, title: str = "Trajectory check") -> str:
             + diff_lines(v)
             + "</details>"
         )
-    sub = meta_line(_when(record), record.get("agent_description") or record.get("agent"), model_text(record),
+    sub = meta_line(when_text(record), record.get("agent_description") or record.get("agent"), model_text(record),
                     f"{record['counts']['replays']} replays", f"alpha {record['alpha']}")
     return (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
