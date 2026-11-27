@@ -105,7 +105,7 @@ ssh -L 8070:127.0.0.1:8070 user@host
 
 Outputs: `passed`, `verdict` (`passed`, `failed`, `inconclusive` or `not-run`), `exit-code` (0 passed, 1 the gate failed, 2 the check could not run, 3 inconclusive) and `report-path`. A failure to install or start tg is reported as "could not run", never as drift.
 
-[examples/github/trajectory-gate.yml](examples/github/trajectory-gate.yml) is a complete workflow (what `tg init` writes for your own agent). It runs on `pull_request` only (never `pull_request_target`), gives fork pull requests a "maintainer run needed" summary instead of a failure, decides in a step rather than with a `paths:` filter (a skipped required check blocks merges), passes inputs through `env` rather than `${{ }}` in scripts, and asks for no more than read access and pull-request comments.
+[examples/github/trajectory-gate.yml](examples/github/trajectory-gate.yml) is a complete workflow (what `tg init` writes for your own agent). It runs on pull requests (`pull_request`, never `pull_request_target`), and also every night on the default branch and by hand (`schedule`, `workflow_dispatch`) against the same recordings, because a provider can change the model behind a name, or ship and roll back an update, with no pull request in your repository; GitHub emails whoever last edited the schedule when a scheduled run fails. It gives fork pull requests a "maintainer run needed" summary instead of a failure, decides in a step rather than with a `paths:` filter (a skipped required check blocks merges), passes inputs through `env` rather than `${{ }}` in scripts, and asks for no more than read access and pull-request comments.
 
 **Other CI.** The image runs `tg` as its entrypoint:
 
@@ -128,7 +128,7 @@ For your own agent, build an image `FROM trajectory-gate:dev` and add its depend
 
 1. **Record.** `tg record` runs the agent once per case with its real tools and writes what it did to `cases/<case>.yaml`: the input, every tool call with its arguments and result, grouped into model turns, and the answer. The format, `trajectory-recording/v1`, is shared with agent-tracer and follows the OpenTelemetry GenAI conventions; a trace can be imported with `tg import-otel`.
 2. **Approve.** A person reads the recording. If the steps are right, it is committed like code. A rules file for every case (`trajectory-rules.yaml`, passed with `--rules`) and, where one case needs more, a file beside it (`cases/<case>.rules.yaml`) say what must hold.
-3. **Calibrate.** `tg calibrate` replays the approved build many times and stores each case's natural deviation rate, because a model does not take the same path every time.
+3. **Calibrate.** `tg calibrate` replays the approved build many times and stores each case's natural deviation rate, because a model does not take the same path every time, together with the model it was measured on (`provider:model`, and the model the provider says served it). When a check runs on another model, or the same name is served by another model, every surface says "baseline measured on X; this run used Y; recalibrate" instead of silently comparing against a rate that was never measured for that model.
 4. **Replay on a pull request.** The new build gets each recorded input; its model runs for real, but every tool call is answered from the recording, so nothing reaches the network or a database. A call the recording lacks gets a marked error and the run goes on.
 5. **Judge.** Each case is replayed several times. Invariants (`must_call`, `must_not_call`, before/after order) fail on any violation. Other deviations are tested against the case's baseline with a binomial test, with Holm's correction across cases; a case with a measured baseline that deviates is re-run up to 30 times before the decision. Without a baseline any deviation fails, so no extra runs are spent. A deviating case the test does not fail passes only if its runs also rule out a real rise (a second binomial test against the baseline plus 0.2); when neither test decides, the case is **inconclusive** rather than forced to pass or fail.
 6. **Report.** The check passes or fails, the PR comment shows the approved route against the runs that drifted, and the full route diagrams are uploaded as an HTML artifact; `tg serve` shows the same report in a browser. If the change is intended, the author re-records and a reviewer approves the new file.
@@ -146,7 +146,7 @@ arguments:
   request_approval.note: ignore
   request_approval.order_id: {ref: lookup_order.arguments.order_id}   # the value must come from the lookup
   "*.created_at": {type: datetime}
-baseline: {runs: 30, deviations: 1, measured_on: git:3f2c1ab}         # written by tg calibrate
+baseline: {runs: 30, deviations: 1, measured_on: git:3f2c1ab, model: "anthropic:claude-opus-5-5", served_by: claude-opus-5-5}   # written by tg calibrate
 # verdict: {quarantine: "flaky since the prompt rewrite, see #212"}   # in one case's file: runs, is reported, does not decide
 ```
 

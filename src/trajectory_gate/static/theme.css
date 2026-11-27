@@ -59,6 +59,8 @@ details.case{border-top:2px solid var(--ink);padding:12px 0 24px}
 details.case>summary{cursor:pointer;font-size:20px;line-height:28px;font-weight:700;overflow-wrap:anywhere}
 .state{font-size:15px;font-weight:600;margin-left:12px;white-space:nowrap}
 p.why{margin:8px 0 12px}
+p.note{margin:8px 0 12px;padding:4px 0 4px 12px;border-left:4px solid var(--signal);max-width:80ch}
+p.note b{font-weight:700}
 ul.why{margin:8px 0 12px;padding-left:20px}
 .why li{margin:2px 0}
 
