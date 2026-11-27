@@ -19,6 +19,7 @@ to be sure. A case may instead require an exact count, such as `5 of 5`.
 from __future__ import annotations
 
 import math
+import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -30,7 +31,7 @@ import yaml
 from .harness import ToolAgent
 from .recording import Recording
 from .replay import replay
-from .rules import CaseRun, Rules, judge
+from .rules import CaseRun, Rules, judge, rules_path
 
 DEFAULT_SEQUENCE = {"test": "binomial_vs_baseline", "alpha": 0.01, "start_repeats": 5, "max_repeats": 30}
 
@@ -75,12 +76,27 @@ class CaseVerdict:
 
 
 AgentFactory = Callable[[], ToolAgent]
+# Called as progress(event, data) while a suite runs: "start" with the case names,
+# then "case" once each case is decided.
+Progress = Callable[[str, dict[str, Any]], None]
 
 
-def _replay_many(factory: AgentFactory, rec: Recording, rules: Rules, n: int, start: int, workers: int) -> list[tuple[Recording, CaseRun, float | None]]:
+class Stopped(Exception):
+    """The check was stopped before every case was decided."""
+
+
+def case_paths(cases_dir: Path) -> list[Path]:
+    """The recordings in a folder: every YAML file except rules files."""
+    return sorted(p for p in cases_dir.glob("*.yaml") if not p.name.endswith(".rules.yaml"))
+
+
+def _replay_many(factory: AgentFactory, rec: Recording, rules: Rules, n: int, start: int, workers: int,
+                 stop: threading.Event | None = None) -> list[tuple[Recording, CaseRun, float | None]]:
     ignored = rules.ignored_in_lookup()
 
     def one(i: int):
+        if stop is not None and stop.is_set():
+            raise Stopped
         replayed, run, _ = replay(factory(), rec, ignored=ignored, repeat=start + i)
         return replayed, judge(rec, replayed, rules), run.usage.cost_usd
 
@@ -88,18 +104,19 @@ def _replay_many(factory: AgentFactory, rec: Recording, rules: Rules, n: int, st
         return list(pool.map(one, range(n)))
 
 
-def run_case(path: Path, factory: AgentFactory, *, workers: int = 5) -> CaseVerdict:
+def run_case(path: Path, factory: AgentFactory, *, workers: int = 5, suite: dict[str, Any] | None = None,
+             stop: threading.Event | None = None) -> CaseVerdict:
     rec = Recording.load(path)
-    rules = Rules.for_recording(path)
+    rules = Rules.for_recording(path, suite)
     seq = {**DEFAULT_SEQUENCE, **(rules.verdict.get("sequence") or {})}
     pass_when = rules.verdict.get("pass_when")
     planned = parse_pass_when(pass_when)[1] if pass_when else int(seq["start_repeats"])
-    results = _replay_many(factory, rec, rules, planned, 1, workers)
+    results = _replay_many(factory, rec, rules, planned, 1, workers, stop)
     deviations = sum(not r.comparison.passed for _, r, _ in results)
     broken = any(r.violations for _, r, _ in results)
     # An invariant break already decides the case, so no more paid runs are spent on it.
     if not pass_when and deviations and not broken and planned < int(seq["max_repeats"]):
-        results += _replay_many(factory, rec, rules, int(seq["max_repeats"]) - planned, planned + 1, workers)
+        results += _replay_many(factory, rec, rules, int(seq["max_repeats"]) - planned, planned + 1, workers, stop)
         deviations = sum(not r.comparison.passed for _, r, _ in results)
 
     runs = [r for _, r, _ in results]
@@ -148,30 +165,50 @@ def holm(verdicts: list[CaseVerdict], alpha: float) -> None:
             break
 
 
-def run_suite(cases_dir: Path, factory: AgentFactory, *, alpha: float = DEFAULT_SEQUENCE["alpha"], workers: int = 5, only: list[str] | None = None) -> SuiteResult:
-    paths = sorted(p for p in cases_dir.glob("*.yaml") if not p.name.endswith(".rules.yaml"))
+def run_suite(cases_dir: Path, factory: AgentFactory, *, alpha: float = DEFAULT_SEQUENCE["alpha"], workers: int = 5,
+              only: list[str] | None = None, suite: dict[str, Any] | None = None, progress: Progress | None = None,
+              stop: threading.Event | None = None) -> SuiteResult:
+    """Decide every case in the folder. Raises Stopped if `stop` is set before the last case is decided."""
+    paths = case_paths(cases_dir)
     if only:
         paths = [p for p in paths if p.stem in only]
+    if progress:
+        progress("start", {"cases": [p.stem for p in paths]})
     verdicts = []
     for p in paths:
+        if stop is not None and stop.is_set():
+            raise Stopped
         try:
-            verdicts.append(run_case(p, factory, workers=workers))
+            v = run_case(p, factory, workers=workers, suite=suite, stop=stop)
+        except Stopped:
+            raise
         except Exception as exc:  # a broken case is reported, not fatal to the suite
-            verdicts.append(CaseVerdict(p.stem, "error", 0, 0, [], None, None, reason=f"{type(exc).__name__}: {exc}"))
+            v = CaseVerdict(p.stem, "error", 0, 0, [], None, None, reason=f"{type(exc).__name__}: {exc}")
+        verdicts.append(v)
+        if progress:
+            # A case that deviated is decided only after Holm's correction across all cases.
+            pending = v.status == "pass" and v.p_value is not None
+            progress("case", {"case": v.case, "status": "deviated" if pending else v.status, "repeats": v.repeats,
+                              "deviations": v.deviations, "reason": v.reason})
     holm(verdicts, alpha)
     return SuiteResult(verdicts, alpha)
 
 
-def calibrate(cases_dir: Path, factory: AgentFactory, *, runs: int = 30, workers: int = 5, build: str = "") -> dict[str, dict[str, Any]]:
-    """Replay the approved build many times and store each case's natural deviation rate in its rules file."""
+def calibrate(cases_dir: Path, factory: AgentFactory, *, runs: int = 30, workers: int = 5, build: str = "",
+              suite: dict[str, Any] | None = None) -> dict[str, dict[str, Any]]:
+    """Replay the approved build many times and store each case's natural deviation rate in its rules file.
+
+    Deviations are judged with the suite's rules too, but only the baseline is
+    written: the case's own file keeps just what the case itself says.
+    """
     out = {}
-    for path in sorted(p for p in cases_dir.glob("*.yaml") if not p.name.endswith(".rules.yaml")):
+    for path in case_paths(cases_dir):
         rec = Recording.load(path)
-        rules = Rules.for_recording(path)
+        rules = Rules.for_recording(path, suite)
         results = _replay_many(factory, rec, rules, runs, 1, workers)
         deviations = sum(not r.comparison.passed for _, r, _ in results)
-        rules.baseline = {"runs": runs, "deviations": deviations, "measured_on": build or "unknown"}
-        rules_path = path.with_name(path.name.replace(".yaml", ".rules.yaml"))
-        rules_path.write_text(yaml.safe_dump(rules.to_dict(), sort_keys=False), encoding="utf-8", newline="\n")
-        out[rec.case] = rules.baseline
+        own = Rules.for_recording(path)
+        own.baseline = {"runs": runs, "deviations": deviations, "measured_on": build or "unknown"}
+        rules_path(path).write_text(yaml.safe_dump(own.to_dict(), sort_keys=False), encoding="utf-8", newline="\n")
+        out[rec.case] = own.baseline
     return out
