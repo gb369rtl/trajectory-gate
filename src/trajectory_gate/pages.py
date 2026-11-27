@@ -14,7 +14,6 @@ from typing import Any
 from . import __version__
 from .rules import Rules
 from .viewer import (
-    LEGEND,
     QUARANTINE_TAG,
     STATE_WORD,
     args_text,
@@ -22,6 +21,7 @@ from .viewer import (
     diff_lines,
     esc,
     flaky_table,
+    legend,
     meta_line,
     model_text,
     notes_html,
@@ -208,13 +208,13 @@ def overview(v: View) -> str:
         else:
             sections = []
             if failing:
-                sections.append(f"<h2>Where the failing cases left the route</h2>{LEGEND}{''.join(_drift_block(c) for c in failing)}")
+                sections.append(f"<h2>Where the failing cases left the route</h2>{legend(failing + undecided)}{''.join(_drift_block(c) for c in failing)}")
             if undecided:
                 sections.append(
                     "<h2 class='undecided-h'>Cases the runs could not decide</h2>"
                     "<p class='after-h'>Each deviated more than its baseline, but too little to call a regression with the runs allowed. "
                     "They do not fail the check. Re-run it, give the case looser rules, or recalibrate if its baseline is out of date.</p>"
-                    + ("" if failing else LEGEND) + "".join(_drift_block(c, reason=True) for c in undecided))
+                    + ("" if failing else legend(undecided)) + "".join(_drift_block(c, reason=True) for c in undecided))
             lines = "".join(sections) + "<p class='after'><a href='/report.html'>The full report as one file</a>, as uploaded by CI.</p>"
     return frame(v, title, head + timetable(v) + f"<section class='lines' aria-label='Results'>{lines}</section>", active="check")
 
@@ -259,7 +259,7 @@ def recordings(v: View) -> str:
             rows.append(f'<tr><td class="case">{esc(c.name)}</td><td class="num">–</td><td class="error" colspan="2">cannot be read: {esc(c.error)}</td>{result}</tr>')
             continue
         rec = c.recording
-        route = " ─ ".join(esc(t) for t in rec.tool_sequence) or "<span class='none'>no tool calls</span>"
+        route = _route_text(rec) or "<span class='none'>no tool calls</span>"
         recorded = (rec.source.get("recorded_at") or "")[:10]
         rows.append(f'<tr><td class="case"><a href="/cases/{esc(c.name)}">{esc(c.name)}</a></td><td class="num">{len(rec.calls)}</td>'
                     f'<td class="route-text mono">{route}</td><td class="when">{esc(recorded)}</td>{result}</tr>')
@@ -267,6 +267,17 @@ def recordings(v: View) -> str:
              "<th scope='col'>Approved route</th><th scope='col'>Recorded</th><th scope='col'>Last check</th></tr></thead>"
              f"<tbody>{''.join(rows)}</tbody></table></div></section>")
     return frame(v, "Recordings", head + table, active="recordings")
+
+
+def _route_text(rec: Any) -> str:
+    """lookup_order ─ check_policy │ update_address: │ where the user spoke again."""
+    out, previous = [], None
+    for call in rec.calls:
+        if previous is not None and call.user_turn != previous:
+            out.append("│")
+        out.append(esc(call.tool))
+        previous = call.user_turn
+    return " ─ ".join(out).replace(" ─ │ ─ ", " │ ")
 
 
 def _flat(args: dict[str, Any], prefix: str = "") -> list[tuple[str, Any]]:
@@ -289,10 +300,13 @@ def _rule_glyph(rules: Rules | None, tool: str, path: str) -> tuple[str, str]:
     return "□", f"may vary: {rule}"
 
 
-def _steps(rec: Any, rules: Rules | None) -> str:
+def _steps(rec: Any, rules: Rules | None, *, user_turn: int | None = None, start: int = 0) -> str:
+    """The recorded calls as numbered steps; in a conversation, those of one user turn (numbering runs on from `start`)."""
     items = []
-    n = 0
+    n = start
     for turn in rec.turns:
+        if user_turn is not None and turn.user_turn != user_turn:
+            continue
         for call in turn.calls:
             n += 1
             fields = []
@@ -304,7 +318,21 @@ def _steps(rec: Any, rules: Rules | None) -> str:
                        if call.status == "ok" else f"<p class='error'>error: {esc((call.error or {}).get('message', ''))}</p>")
             items.append(f'<li id="step-{n}"><span class="n">{n}</span><div><p class="tool"><span class="mono">{esc(call.tool)}</span>'
                          f'<span class="turn">turn {turn.turn}</span></p><ul class="args">{"".join(fields) or "<li>no arguments</li>"}</ul>{outcome}</div></li>')
-    return f"<ol class='steps'>{''.join(items)}</ol>" if items else "<p>The approved run made no tool calls.</p>"
+    if items:
+        return f"<ol class='steps' start='{start + 1}'>{''.join(items)}</ol>"
+    return "<p>No tool calls in this turn.</p>" if user_turn is not None else "<p>The approved run made no tool calls.</p>"
+
+
+def _conversation(rec: Any, rules: Rules | None) -> str:
+    """Each user message, the calls made to answer it, and the reply, in order."""
+    parts, start = [], 0
+    replies = rec.replies or [""] * (len(rec.inputs) - 1) + [rec.output_text]
+    for n, (said, reply) in enumerate(zip(rec.inputs, replies, strict=False), start=1):
+        parts.append(f"<div class='user-turn-block'><p class='label'>User, turn {n}</p><blockquote>{esc(said)}</blockquote>"
+                     f"{_steps(rec, rules, user_turn=n, start=start)}"
+                     f"<p class='label'>Reply</p><blockquote>{esc(reply) or '<span class=none>no answer</span>'}</blockquote></div>")
+        start += sum(len(t.calls) for t in rec.turns if t.user_turn == n)
+    return "".join(parts)
 
 
 def _rules_dl(v: View, case: str, rules: Rules | None, rules_error: str | None) -> str:
@@ -343,7 +371,8 @@ def case_page(v: View, case: str, found: Any, result: dict[str, Any] | None, rul
     state = f"<span class='state {result['status']}'>{STATE_WORD[result['status']]}</span>" if result else "<span class='state none'>not checked</span>"
     facts = []
     if rec:
-        facts += [f"{len(rec.calls)} steps in {len(rec.turns)} turns", f"recorded {(rec.source.get('recorded_at') or '')[:16].replace('T', ' ')}",
+        talk = f", {len(rec.inputs)} user turns" if rec.is_conversation else ""
+        facts += [f"{len(rec.calls)} steps in {len(rec.turns)} turns{talk}", f"recorded {(rec.source.get('recorded_at') or '')[:16].replace('T', ' ')}",
                   f"recorded with {rec.model.get('provider')}:{rec.model.get('request_model')}"]
     if rules:
         facts.append(f"compare {rules.compare}")
@@ -361,10 +390,16 @@ def case_page(v: View, case: str, found: Any, result: dict[str, Any] | None, rul
         why = "".join(f"<li>{code_html(x)}</li>" for x in result["violations"] + result["explain"])
         parts.append(
             f"<section><h2>Last check</h2><p>{esc(result['reason']) if result['reason'] else 'Every run followed the approved route.'}</p>"
-            + notes_html(result) + (f"<ul class='why'>{why}</ul>" if why else "") + LEGEND + (route_svg(result) if result["routes"] or result["approved"] else "") + "</section>")
+            + notes_html(result) + (f"<ul class='why'>{why}</ul>" if why else "") + legend([result]) + (route_svg(result) if result["routes"] or result["approved"] else "") + "</section>")
     else:
         parts.append("<section><h2>Last check</h2><p>This recording was not in the last check. Run the check to replay it.</p></section>")
-    if rec:
+    if rec and rec.is_conversation:
+        parts.append(
+            f"<section><h2>Approved recording: a conversation of {len(rec.inputs)} user turns</h2>"
+            "<p>Each user message is replayed in turn, after the conversation so far. A call matches the approved one only in the same user turn.</p>"
+            "<p class='legend-line'><span>■ must match exactly</span><span>□ may vary within its rule</span><span>– ignored</span></p>"
+            f"{_conversation(rec, rules)}</section>")
+    elif rec:
         parts.append(
             "<section><h2>Approved recording</h2>"
             f"<p class='label'>Input</p><blockquote>{esc(rec.input_text)}</blockquote>"

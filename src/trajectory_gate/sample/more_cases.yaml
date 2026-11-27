@@ -1,0 +1,17 @@
+# More cases for the sample support desk, beyond the study's 30 (cases.yaml), which
+# stay fixed. These show what single-message cases cannot:
+# - conversations: `input` is a list of user messages, replayed one after another;
+# - tool faults: declared in each case's rules file (examples/cases-extra), so the
+#   recording and every replay see the same timeout or error at the same call.
+# `expect` is the outcome oracle, as in cases.yaml.
+cases:
+  - case: address-change-two-turns
+    input:
+      - "Please change the delivery address of order 4473."
+      - "Send it to 40 Quay Street."
+    expect: {address: {4473: "40 Quay Street"}}
+  - case: status-then-cancel
+    input:
+      - "Where is order 4476?"
+      - "Please cancel it then."
+    expect: {cancelled: [4476]}

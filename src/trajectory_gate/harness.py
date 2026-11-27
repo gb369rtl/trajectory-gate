@@ -3,6 +3,11 @@
 An agent under test calls its tools through a ToolHost. Live tools, the recorder
 and the replayer all implement it, so the same agent code runs for real, while
 being recorded, or offline from a recording, without knowing which.
+
+A conversation (several user messages) is played by `play`: it tells the host
+which user turn is starting, then calls the agent's `run(text, tools,
+history=...)` with the messages so far, so the agent answers each user message
+in the context of the ones before.
 """
 
 from __future__ import annotations
@@ -55,10 +60,14 @@ class Recorder:
     def __init__(self, inner: ToolHost):
         self.inner = inner
         self.turns: list[Turn] = []
+        self.user_turn = 1
+
+    def begin_user_turn(self, n: int) -> None:
+        self.user_turn = n
 
     def begin_turn(self) -> None:
         self.inner.begin_turn()
-        self.turns.append(Turn(len(self.turns) + 1))
+        self.turns.append(Turn(len(self.turns) + 1, user_turn=self.user_turn))
 
     def call(self, call_id: str, tool: str, arguments: dict[str, Any]) -> tuple[bool, Any]:
         if not self.turns:
@@ -67,7 +76,7 @@ class Recorder:
         ok, value = self.inner.call(call_id, tool, arguments)
         ms = (time.perf_counter() - t0) * 1000
         call = Call(call_id, tool, as_plain(arguments), "ok" if ok else "error", value if ok else None,
-                    None if ok else {"type": "ToolError", "message": str(value)}, ms)
+                    None if ok else {"type": "ToolError", "message": str(value)}, ms, user_turn=self.user_turn)
         self.turns[-1].calls.append(call)
         return ok, value
 
@@ -79,6 +88,8 @@ class AgentRun:
     usage: Usage
     turns_used: int
     response_model: str | None = None  # the model the provider says served the last turn (gen_ai.response.model)
+    messages: list[Any] | None = None  # the conversation so far, to continue it with the next user message
+    replies: list[str] = field(default_factory=list)  # in a conversation, the answer to each user turn
 
 
 @dataclass
@@ -95,8 +106,9 @@ class ToolAgent:
     route: dict[str, Any] | None = None
     extra: dict[str, Any] = field(default_factory=dict)
 
-    def run(self, input_text: str, tools: ToolHost) -> AgentRun:
-        messages: list[Any] = [UserMessage(input_text)]
+    def run(self, input_text: str, tools: ToolHost, *, history: list[Any] | None = None) -> AgentRun:
+        """Answer one user message, after `history` (the messages of the conversation so far) if there is one."""
+        messages: list[Any] = [*(history or []), UserMessage(input_text)]
         usage = Usage(cost_usd=0.0, cost_source="price_table")
         served = None
         for turn in range(1, self.max_turns + 1):
@@ -105,14 +117,14 @@ class ToolAgent:
             served = resp.model or served
             messages.append(resp.message)
             if not resp.tool_calls:
-                return AgentRun(resp.text, resp.stop, usage, turn, served)
+                return AgentRun(resp.text, resp.stop, usage, turn, served, messages)
             tools.begin_turn()
             results = []
             for c in resp.tool_calls:
                 ok, value = tools.call(c.id, c.name, dict(c.arguments))
                 results.append(ToolResult(c.id, c.name, value if isinstance(value, str) else _json(value), not ok))
             messages.append(ToolResultsMessage(tuple(results)))
-        return AgentRun("", "max_turns", usage, self.max_turns, served)
+        return AgentRun("", "max_turns", usage, self.max_turns, served, messages)
 
     def describe(self) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
         """The agent, model and tool sections of a recording."""
@@ -133,14 +145,55 @@ def _json(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, sort_keys=True)
 
 
-def record_case(agent: ToolAgent, case: str, input_text: str, live: ToolHost, *, frozen_now: str | None = None) -> Recording:
-    """Run the agent once with live tools and return the recording of what it did."""
+class NotConversational(TypeError):
+    """The agent cannot continue a conversation, so a case with several user turns cannot be played."""
+
+
+def play(agent: Any, inputs: list[str], tools: ToolHost) -> AgentRun:
+    """Play the user messages in order, each answered in the context of the ones before.
+
+    One message is a plain `agent.run(text, tools)`, exactly as for any agent. More
+    than one needs `run(text, tools, history=...)` returning the messages so far
+    (ToolAgent does this), and tells the host which user turn each call belongs to.
+    """
+    if len(inputs) == 1:
+        return agent.run(inputs[0], tools)
+    history, runs = None, []
+    for n, text in enumerate(inputs, start=1):
+        if hasattr(tools, "begin_user_turn"):
+            tools.begin_user_turn(n)
+        try:
+            run = agent.run(text, tools, history=history)
+        except TypeError as exc:
+            if "history" not in str(exc):
+                raise
+            raise NotConversational(f"this case has {len(inputs)} user turns, so the agent's run() must accept history= "
+                                    "(the messages so far) and return them as .messages; ToolAgent does") from None
+        if getattr(run, "messages", None) is None:
+            raise NotConversational("the agent's run() returned no .messages, so the next user turn has nothing to continue from")
+        history = run.messages
+        runs.append(run)
+    usage = runs[0].usage
+    for r in runs[1:]:
+        usage = usage + r.usage
+    last = runs[-1]
+    return AgentRun(last.output_text, last.finish_reason, usage, sum(r.turns_used for r in runs), last.response_model,
+                    last.messages, [r.output_text for r in runs])
+
+
+def record_case(agent: ToolAgent, case: str, input_text: str | list[str], live: ToolHost, *, frozen_now: str | None = None) -> Recording:
+    """Run the agent once with live tools and return the recording of what it did.
+
+    `input_text` is one user message, or a list of them for a conversation.
+    """
+    inputs = [input_text] if isinstance(input_text, str) else list(input_text)
     recorder = Recorder(live)
-    run = agent.run(input_text, recorder)
+    run = play(agent, inputs, recorder)
     meta, model, tools = agent.describe()
     model = {**model, "response_model": getattr(run, "response_model", None)}
     return Recording(
-        case=case, agent=meta, model=model, tools=tools, input_text=input_text, turns=recorder.turns,
+        case=case, agent=meta, model=model, tools=tools, input_text=inputs[0], followups=inputs[1:],
+        replies=list(getattr(run, "replies", []) or []), turns=recorder.turns,
         output_text=run.output_text, finish_reason=run.finish_reason,
         source={"kind": "live", "recorded_at": now_iso(), "recorder": "trajectory-gate/0.1"},
         environment={"frozen_now": frozen_now},

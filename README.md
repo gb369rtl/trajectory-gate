@@ -162,6 +162,22 @@ Argument rules: `exact` (default), `ignore`, `regex`, `type`, `approx`, `unorder
 
 One rules file can apply to every case: `tg check --rules trajectory-rules.yaml` (what `tg init` writes, each key explained in a comment). A case's own `cases/<case>.rules.yaml` adds to it: invariant lists are joined, argument and verdict rules merge field by field with the case's winning, and `compare` is the case's if it sets one. The baseline lives only in the case's file, where `tg calibrate` writes it.
 
+## A conversation
+
+A case can hold several user messages instead of one. They are replayed in order, each after the conversation so far, so an agent that asks a question and acts on the answer can be gated:
+
+```yaml
+# a case in your agent's cases(), recorded with tg record
+- case: address-change-two-turns
+  input:
+    - "Please change the delivery address of order 4473."
+    - "Send it to 40 Quay Street."
+```
+
+The recording keeps every user message (`input.user_turns: 2`), tags each model turn with the user turn it answered, and keeps one reply per user turn. The rules apply to the whole conversation, and a call matches the approved one only in the same user turn: changing the address in the first turn, before the customer gave it, is a different route even though the same calls were made. The route diagram draws a dashed rule where the user spoke again, the PR comment marks it with `│`, the divergence sentence names the user turn ("left the approved route at step 2, in user turn 2: check_policy was skipped"), and the case page shows each message with its calls and reply. Single-input recordings read and write exactly as before.
+
+[examples/cases-extra](examples/cases-extra) holds two conversations of the sample agent (`trajectory_gate.sample.more` records them). For your own agent, `run()` takes `history=` (the messages so far) and returns them as `.messages`, as `ToolAgent` does; a case with one user message calls plain `run(input, tools)`.
+
 ## Requirements
 
 - Python 3.15 and [uv](https://docs.astral.sh/uv/), or Docker

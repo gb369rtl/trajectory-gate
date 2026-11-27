@@ -142,8 +142,9 @@ def outcome_matches(shop: Shop, case: dict[str, Any]) -> bool:
     return got == expected_outcome(case)
 
 
-def load_cases() -> list[dict[str, Any]]:
-    text = resources.files("trajectory_gate.sample").joinpath("cases.yaml").read_text(encoding="utf-8")
+def load_cases(name: str = "cases.yaml") -> list[dict[str, Any]]:
+    """The study's 30 cases, or with name="more_cases.yaml" the conversations and fault cases beyond them."""
+    text = resources.files("trajectory_gate.sample").joinpath(name).read_text(encoding="utf-8")
     return yaml.safe_load(text)["cases"]
 
 

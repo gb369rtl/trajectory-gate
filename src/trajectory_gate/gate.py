@@ -116,6 +116,7 @@ class CaseVerdict:
     model: str | None = None  # provider:model the replays ran on
     model_mismatch: dict[str, Any] | None = None  # the baseline was measured on another model
     notes: list[str] = field(default_factory=list)
+    inputs: list[str] = field(default_factory=list)  # the user messages, more than one in a conversation
 
     @property
     def first_deviation(self) -> CaseRun | None:
@@ -174,7 +175,8 @@ def run_case(path: Path, factory: AgentFactory, *, workers: int = 5, suite: dict
     cost = None if any(c is None for c in costs) else sum(costs)
     n = len(runs)
     verdict = CaseVerdict(rec.case, "pass", n, deviations, violations, None, baseline_rate(rules.baseline), runs, replays,
-                          cost_usd=cost, baseline_measured=rules.baseline, pass_when=pass_when, quarantined=rules.verdict.get("quarantine"))
+                          cost_usd=cost, baseline_measured=rules.baseline, pass_when=pass_when, quarantined=rules.verdict.get("quarantine"),
+                          inputs=rec.inputs)
     if replays:
         verdict.model = model_id(replays[0].model)
         verdict.model_mismatch = baseline_mismatch(rules.baseline, replays[0].model)

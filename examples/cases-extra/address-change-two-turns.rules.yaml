@@ -1,0 +1,3 @@
+rules: trajectory-rules/v1
+# The address changes only after the policy check, and only once the customer has given it (user turn 2).
+order: [[check_policy, update_address]]

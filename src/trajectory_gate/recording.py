@@ -1,5 +1,11 @@
 """The recording: one agent run as ordered tool calls, grouped into model turns.
 
+A run can also be a conversation: several user messages, replayed one after
+another, each answered by its own model turns. `input.user_turns` says how many,
+each model turn carries the `user_turn` it answered, and `output.messages` holds
+one reply per user turn. A recording without `user_turns` is a single input, as
+before, and reads and writes exactly as it did.
+
 The format, trajectory-recording/v1, is shared with agent-tracer. It is YAML so
 an approved recording reviews like code: the diff of a re-recorded case is the
 change in behaviour. Field names map one to one to the OpenTelemetry GenAI
@@ -34,6 +40,7 @@ class Call:
     error: dict[str, str] | None = None
     duration_ms: float | None = None
     served: str | None = None  # replay only: recorded | miss
+    user_turn: int = 1  # which user message this call answered; written on its turn, not here
 
     def to_dict(self) -> dict[str, Any]:
         d = {"call_id": self.call_id, "tool": self.tool, "arguments": self.arguments, "status": self.status}
@@ -52,6 +59,7 @@ class Call:
 class Turn:
     turn: int
     calls: list[Call] = field(default_factory=list)
+    user_turn: int = 1
 
 
 @dataclass
@@ -68,8 +76,19 @@ class Recording:
     environment: dict[str, Any] = field(default_factory=dict)
     usage: dict[str, Any] | None = None
     redactions: list[dict[str, Any]] = field(default_factory=list)
+    followups: list[str] = field(default_factory=list)  # the user's later messages, one per later user turn
+    replies: list[str] = field(default_factory=list)  # in a conversation, the answer to each user turn
 
     # ---- views --------------------------------------------------------
+    @property
+    def inputs(self) -> list[str]:
+        """Every user message, in the order they are replayed."""
+        return [self.input_text, *self.followups]
+
+    @property
+    def is_conversation(self) -> bool:
+        return bool(self.followups)
+
     @property
     def calls(self) -> list[Call]:
         return [c for t in self.turns for c in t.calls]
@@ -80,6 +99,13 @@ class Recording:
 
     # ---- (de)serialisation --------------------------------------------
     def to_dict(self) -> dict[str, Any]:
+        message = lambda role, text: {"role": role, "parts": [{"type": "text", "content": text}]}  # noqa: E731
+        talk = self.is_conversation
+        inp: dict[str, Any] = {"messages": [message("user", t) for t in self.inputs]}
+        if talk:
+            inp["user_turns"] = len(self.inputs)
+        turns = [{"turn": t.turn, **({"user_turn": t.user_turn} if talk else {}), "calls": [c.to_dict() for c in t.calls]} for t in self.turns]
+        replies = self.replies if talk and self.replies else [self.output_text]
         d: dict[str, Any] = {
             "format": FORMAT,
             "case": self.case,
@@ -89,10 +115,10 @@ class Recording:
             "model": self.model,
             "tools": self.tools,
             "environment": self.environment,
-            "input": {"messages": [{"role": "user", "parts": [{"type": "text", "content": self.input_text}]}]},
-            "turns": [{"turn": t.turn, "calls": [c.to_dict() for c in t.calls]} for t in self.turns],
+            "input": inp,
+            "turns": turns,
             "output": {
-                "messages": [{"role": "assistant", "parts": [{"type": "text", "content": self.output_text}]}],
+                "messages": [message("assistant", r) for r in replies],
                 "finish_reason": self.finish_reason,
             },
         }
@@ -113,16 +139,26 @@ class Recording:
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> Recording:
         validate(d)
-        turns = [
-            Turn(t["turn"], [Call(**{k: c.get(k) for k in ("call_id", "tool", "arguments", "status", "result", "error", "duration_ms", "served")}) for c in t["calls"]])
-            for t in d["turns"]
-        ]
+        turns = []
+        for t in d["turns"]:
+            ut = t.get("user_turn", 1)
+            calls = [Call(**{k: c.get(k) for k in ("call_id", "tool", "arguments", "status", "result", "error", "duration_ms", "served")}, user_turn=ut)
+                     for c in t["calls"]]
+            turns.append(Turn(t["turn"], calls, ut))
         text = lambda msgs: " ".join(p.get("content", "") for m in msgs for p in m["parts"] if p.get("type") == "text")  # noqa: E731
+        followups, replies = [], []
+        if d["input"].get("user_turns", 1) > 1:  # a conversation: each user message is its own turn
+            said = [text([m]) for m in d["input"]["messages"] if m.get("role") == "user"]
+            input_text, followups = said[0], said[1:]
+            replies = [text([m]) for m in d["output"]["messages"]]
+            output_text = replies[-1] if replies else ""
+        else:
+            input_text, output_text = text(d["input"]["messages"]), text(d["output"]["messages"])
         return cls(
             case=d["case"], agent=d["agent"], model=d["model"], tools=d["tools"],
-            input_text=text(d["input"]["messages"]), turns=turns, output_text=text(d["output"]["messages"]),
+            input_text=input_text, turns=turns, output_text=output_text,
             finish_reason=d["output"].get("finish_reason"), source=d["source"], environment=d.get("environment", {}),
-            usage=d.get("usage"), redactions=d.get("redactions", []),
+            usage=d.get("usage"), redactions=d.get("redactions", []), followups=followups, replies=replies,
         )
 
     @classmethod

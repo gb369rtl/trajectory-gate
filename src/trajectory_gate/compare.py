@@ -12,6 +12,10 @@ Five modes. The first four follow LangChain agentevals' vocabulary and direction
 Calls are matched by maximum bipartite matching, not first-fit, so a run is
 never failed just because a greedy choice paired the wrong two calls. Two calls
 match when the tool is the same and the arguments pass the case's argument rules.
+
+In a conversation, a call also matches only within the same user turn: acting in
+the first turn on what the approved run did only after the user answered (say,
+changing an address before the customer gave it) is a different route.
 """
 
 from __future__ import annotations
@@ -96,10 +100,10 @@ def compare(approved: Recording, replayed: Recording, mode: str = "superset", ar
     position = {id(a): j for j, a in enumerate(act)}
 
     def same(e: Call, a: Call) -> bool:
-        return e.tool == a.tool and not args(e.tool, e.arguments, a.arguments, act[: position[id(a)]])
+        return e.tool == a.tool and e.user_turn == a.user_turn and not args(e.tool, e.arguments, a.arguments, act[: position[id(a)]])
 
     def same_tool(e: Call, a: Call) -> bool:
-        return e.tool == a.tool
+        return e.tool == a.tool and e.user_turn == a.user_turn
 
     full = _match(exp, act, same)
     # Pairs that match on tool but not on arguments explain "arguments differ" rather than skipped+added.
@@ -130,7 +134,7 @@ def _strict(approved: Recording, replayed: Recording, same: Callable[[Call, Call
     if len(approved.turns) != len(replayed.turns):
         return False
     for te, ta in zip(approved.turns, replayed.turns):
-        if len(te.calls) != len(ta.calls) or len(_match(te.calls, ta.calls, same)) != len(te.calls):
+        if te.user_turn != ta.user_turn or len(te.calls) != len(ta.calls) or len(_match(te.calls, ta.calls, same)) != len(te.calls):
             return False
     return True
 

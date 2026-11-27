@@ -1,0 +1,3 @@
+rules: trajectory-rules/v1
+# The policy check may come in a later user turn than the lookup, but always before the cancellation.
+order: [[check_policy, cancel_order]]

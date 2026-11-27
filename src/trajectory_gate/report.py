@@ -42,10 +42,25 @@ def _station(name: str) -> str:
     return name
 
 
+USER_TURN = "│"
+
+
+def _user_turn_of(r: Row) -> int:
+    return (r.expected or r.actual).user_turn
+
+
 def line_diagram(rows: list[Row]) -> tuple[str, str]:
-    """Two aligned lines: the approved route and one run. A skipped step is a dotted gap; an extra step is marked +."""
+    """Two aligned lines: the approved route and one run. A skipped step is a dotted gap; an extra step is marked +.
+
+    In a conversation, │ marks where the user spoke again.
+    """
     top, bottom = [], []
+    previous = None
     for r in rows:
+        if previous is not None and _user_turn_of(r) != previous:
+            top.append(USER_TURN)
+            bottom.append(USER_TURN)
+        previous = _user_turn_of(r)
         if r.status == "same":
             name = r.expected.tool
             top.append(name)
@@ -132,6 +147,8 @@ def comment(result: SuiteResult, *, rerecord: str = "uv run tg record --case <ca
                 _, line = line_diagram(run.comparison.rows)
                 block.append(f"run {i:<5} {line}")
             lines += ["```text", *block, "```"]
+            if len(v.inputs) > 1:
+                lines += [f"- `{USER_TURN}` marks where the user spoke again: this case is a conversation of {len(v.inputs)} user turns"]
             lines += [f"- {x}" for x in _explain(v)]
         if v.status == "inconclusive":
             lines += ["", "Re-run the check, give this case looser rules, or run `tg calibrate` if its baseline is out of date."]
@@ -180,6 +197,8 @@ def _call(c: Call | None) -> dict[str, Any] | None:
     if c is None:
         return None
     d: dict[str, Any] = {"tool": c.tool, "arguments": c.arguments}
+    if c.user_turn != 1:
+        d["user_turn"] = c.user_turn
     if c.served is not None:
         d["served"] = c.served
     if c.status != "ok":
@@ -234,12 +253,18 @@ def runs_label(runs: list[int]) -> str:
     return f"{len(runs)} runs"
 
 
-def describe_divergence(who: str, rows: list[dict[str, Any]], k: int, violations: list[str]) -> str:
+def describe_divergence(who: str, rows: list[dict[str, Any]], k: int, violations: list[str], *, conversation: bool = False) -> str:
     """A sentence for the point where `who` ('run 2', 'runs 1–5') left the approved route."""
     who = who[:1].upper() + who[1:]
     r = rows[k]
     step = step_of(rows, k)
     exp, act = r["expected"], r["actual"]
+    if conversation:  # say which user turn, since step numbers run on across the whole conversation
+        turn = (exp or act).get("user_turn", 1)
+        text = describe_divergence(who, rows, k, violations)
+        return text.replace(f" at step {step}:", f" at step {step}, in user turn {turn}:", 1).replace(
+            f" after step {sum(1 for x in rows[:k] if x['expected'] is not None)}:", f" after step {sum(1 for x in rows[:k] if x['expected'] is not None)}, in user turn {turn}:", 1).replace(
+            " before step 1:", f" before step 1, in user turn {turn}:", 1)
     if r["status"] == "missing":
         what = f"{exp['tool']} was skipped"
     elif r["status"] == "extra":
@@ -290,13 +315,13 @@ def case_record(v: CaseVerdict) -> dict[str, Any]:
     if first is not None and first["diverged_at"] is not None:
         k = first["diverged_at"]
         where = {"run": first["runs"][0], "route": first["route"], "row": k, "step": step_of(first["rows"], k),
-                 "text": describe_divergence(first["label"], first["rows"], k, first["violations"])}
+                 "text": describe_divergence(first["label"], first["rows"], k, first["violations"], conversation=len(v.inputs) > 1)}
     return {
         "case": v.case, "status": v.status, "repeats": v.repeats, "deviations": v.deviations, "rule": rule_kind(v),
         "mode": v.runs[0].comparison.mode if v.runs else None, "violations": v.violations, "p_value": v.p_value,
         "p_pass": v.p_pass, "baseline": v.baseline, "baseline_measured": v.baseline_measured, "pass_when": v.pass_when,
         "quarantined": v.quarantined, "model": v.model, "model_mismatch": v.model_mismatch, "notes": v.notes, "reason": v.reason, "cost_usd": v.cost_usd, "explain": _explain(v),
-        "approved": approved, "divergence": where,
+        "approved": approved, "divergence": where, "inputs": v.inputs,
         "runs": [{"run": r["run"], "matches": r["matches"], "route": of[r["run"]]} for r in runs], "routes": routes,
     }
 
