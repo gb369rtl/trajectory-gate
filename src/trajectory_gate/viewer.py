@@ -20,6 +20,7 @@ import base64
 import html
 import json
 import re
+from collections.abc import Callable
 from datetime import UTC, datetime
 from functools import cache
 from importlib import resources
@@ -119,6 +120,11 @@ def _layout(rows: list[dict[str, Any]]) -> list[tuple[int, str, float, dict[str,
 FAULT_WORD = {"Timeout": "timeout", "RateLimit": "rate limit", "ToolError": "error"}
 
 
+def _a(word: str) -> str:
+    """'a timeout', 'an error'."""
+    return ("an " if word[:1] in "aeiou" else "a ") + word
+
+
 def _fault(call: dict[str, Any] | None) -> str | None:
     """'timeout', 'rate limit' or 'error' when the case's rules injected a fault at this call."""
     if not call or call.get("served") != "fault":
@@ -133,7 +139,7 @@ def _station(x: float, y: float, cls: str, label: str, title: str, *, step: int 
     mark = ""
     if fault:  # a fault the case injected: a hollow station crossed out, with what failed under it
         cls = "fault"
-        title += f" (a {fault} injected by the case's rules)"
+        title += f" ({_a(fault)} injected by the case's rules)"
         mark = (f'<path class="fault-mark" d="M{x - 5} {y - 5} L{x + 5} {y + 5} M{x + 5} {y - 5} L{x - 5} {y + 5}"/>'
                 f'<text class="fault-label" x="{x}" y="{y + (40 if label else 26)}" text-anchor="middle">{esc(fault)}</text>')
     return (f'<g class="step" tabindex="0"{attrs}><title>{esc(title)}</title>'
@@ -271,7 +277,7 @@ def diff_lines(case: dict[str, Any]) -> str:
     if act and act.get("served") == "miss":
         plus += "   [not in the recording: the replay answered with an error]"
     if act and _fault(act):
-        plus += f"   [a {_fault(act)} the case's rules inject here]"
+        plus += f"   [{_a(_fault(act))} the case's rules inject here]"
     return f'<pre class="diff"><span class="del">{esc(minus)}</span>\n{esc(plus)}</pre>'
 
 
@@ -306,8 +312,10 @@ def verdict_line(record: dict[str, Any]) -> str:
     return f"failed: {c['failed']} of {c['cases']} cases drifted{also}"
 
 
-def flaky_table(record: dict[str, Any], *, link: str = "#case-") -> str:
-    """The flaky-case report as HTML: why each case is listed, its baseline and its recent verdicts."""
+def flaky_table(record: dict[str, Any], *, link: str = "#case-", case_href: Callable[[str], str] | None = None) -> str:
+    """The flaky-case report as HTML: why each case is listed, its baseline and its recent verdicts.
+
+    Each case links to `link` + its anchor, or to `case_href(case)` when given (a page of its own)."""
     from .flaky import statuses_text
 
     flaky = record.get("flaky")
@@ -318,7 +326,7 @@ def flaky_table(record: dict[str, Any], *, link: str = "#case-") -> str:
         rows = []
         for f in flaky["cases"]:
             b, r = f["baseline"], f["recent"]
-            href = f"{link}{esc(slug(f['case']) if link.startswith('#') else f['case'])}"
+            href = esc(case_href(f["case"])) if case_href else f"{link}{esc(slug(f['case']) if link.startswith('#') else f['case'])}"
             tag = QUARANTINE_TAG if f.get("quarantined") else ""
             base = f"{b['deviations']} of {b['runs']}" if b else "none"
             rows.append(f'<tr><td class="case"><a href="{href}">{esc(f["case"])}</a>{tag}</td><td>{esc("; ".join(f["why"]))}</td>'
@@ -379,8 +387,10 @@ def model_text(record: dict[str, Any]) -> str:
     return f"model {model['provider']}:{model['model']}"
 
 
-def render(record: Any, *, title: str = "Trajectory check") -> str:
-    """The self-contained HTML report for one check (a record, or a SuiteResult)."""
+def render(record: Any, *, title: str = "Trajectory check", band: str = "") -> str:
+    """The self-contained HTML report for one check (a record, or a SuiteResult).
+
+    `band` is HTML put above everything else; the replay pages use it to say the report is a recording."""
     if not isinstance(record, dict):
         from .report import check_record
 
@@ -411,7 +421,7 @@ def render(record: Any, *, title: str = "Trajectory check") -> str:
     return (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
         f"<title>{esc(title)}: {esc(verdict_line(record))}</title>"
-        f"<style>{_inline_css()}</style></head><body><main class='grid'>"
+        f"<style>{_inline_css()}</style></head><body>{band}<main class='grid'>"
         f"<header class='head'><h1>{esc(title)} {esc(verdict_line(record))}</h1><p class='sub'>{sub}</p>{legend(record['cases'])}</header>"
         f"<section class='timetable' aria-label='Cases'><table><thead><tr><th>Case</th><th class='num'>Runs matching</th><th>Result</th></tr></thead><tbody>{rows}</tbody></table></section>"
         f"<section class='lines' aria-label='Route diagrams'>{''.join(cases)}"

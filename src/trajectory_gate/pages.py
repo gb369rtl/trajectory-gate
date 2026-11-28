@@ -8,7 +8,8 @@ one the static report draws (viewer.route_svg).
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from typing import Any
 
 from . import __version__
@@ -44,6 +45,25 @@ COMPARE_TEXT = {
 }
 
 
+def same_path(path: str) -> str:
+    return path
+
+
+@dataclass
+class Replay:
+    """A static copy of the pages (tg replay-pages): what each page says in place of the live parts."""
+
+    band: str      # the label band at the top of every page (HTML)
+    run_note: str  # replaces the Run check panel's state line (HTML)
+    footer: str    # the footer's contents (HTML)
+    notes: dict[str, str] = field(default_factory=dict)  # what a page shows, said under its heading: "/", "/flaky", "/cases/<case>"
+
+
+def _replay_note(v: View, page: str) -> str:
+    note = v.replay.notes.get(page) if v.replay else None
+    return f"<p class='note replay-note'>{note}</p>" if note else ""
+
+
 @dataclass
 class View:
     cfg: Any
@@ -51,12 +71,21 @@ class View:
     record: dict[str, Any] | None
     record_error: str | None
     run: dict[str, Any]
+    # Maps a route of tg serve (/cases/x, /static/theme.css) to the link written in the page;
+    # the replay pages make each one a relative file path, since they are served under a subfolder.
+    href: Callable[[str], str] = same_path
+    replay: Replay | None = None
 
     def result(self, case: str) -> dict[str, Any] | None:
         return next((c for c in (self.record or {}).get("cases", []) if c["case"] == case), None)
 
 
 # ---- the frame ------------------------------------------------------------
+
+# A signal aspect: yellow, cased in ink.
+FAVICON = ("<link rel='icon' href='data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E"
+           "%3Crect x=%224%22 y=%221%22 width=%228%22 height=%2211%22 fill=%22%23FFC400%22 stroke=%22%230E1012%22 stroke-width=%222%22/%3E%3C/svg%3E'>")
+
 
 def _model_bar(v: View) -> str:
     cfg = v.cfg
@@ -82,29 +111,32 @@ def _notice(v: View) -> str:
 
 def frame(v: View, title: str, body: str, *, active: str, kind: str = "") -> str:
     nav = "".join(
-        f'<a href="{href}"{" aria-current=\"page\"" if active == key else ""}>{label}</a>'
+        f'<a href="{esc(v.href(href))}"{" aria-current=\"page\"" if active == key else ""}>{label}</a>'
         for key, href, label in (("check", "/", "Check"), ("recordings", "/recordings", "Recordings"), ("flaky", "/flaky", "Flaky cases"))
     )
+    replay = v.replay
+    foot = replay.footer if replay else (
+        f"<span>trajectory-gate {__version__}</span>"
+        f"<span>cases: <span class='mono'>{esc(v.cfg.cases_dir)}</span></span>"
+        f"<span>report: <span class='mono'>{esc(v.cfg.report_dir)}</span></span>"
+        f"<a href='{esc(v.href('/healthz'))}'>health</a>")
     return (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
         "<meta name='viewport' content='width=device-width,initial-scale=1'>"
         f"<title>{esc(title)} · Trajectory Gate</title>"
-        "<link rel='preload' href='/static/fonts/overpass.woff2' as='font' type='font/woff2' crossorigin>"
-        "<link rel='stylesheet' href='/static/theme.css'><link rel='stylesheet' href='/static/app.css'>"
-        "<link rel='icon' href='data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E"
-        "%3Crect x=%224%22 y=%221%22 width=%228%22 height=%2211%22 fill=%22%23FFC400%22 stroke=%22%230E1012%22 stroke-width=%222%22/%3E%3C/svg%3E'>"
+        f"<link rel='preload' href='{esc(v.href('/static/fonts/overpass.woff2'))}' as='font' type='font/woff2' crossorigin>"
+        f"<link rel='stylesheet' href='{esc(v.href('/static/theme.css'))}'><link rel='stylesheet' href='{esc(v.href('/static/app.css'))}'>"
+        f"{FAVICON}"
         "</head><body>"
         "<a class='skip' href='#main'>Skip to the content</a>"
-        "<header class='bar'><div class='bar-in'>"
-        "<a class='mark' href='/'>Trajectory Gate</a>"
+        + (replay.band if replay else "")
+        + "<header class='bar'><div class='bar-in'>"
+        f"<a class='mark' href='{esc(v.href('/'))}'>Trajectory Gate</a>"
         f"<nav aria-label='Pages'>{nav}</nav>{_model_bar(v)}"
-        f"</div>{_notice(v)}</header>"
+        f"</div>{'' if replay else _notice(v)}</header>"
         f"<main id='main' class='grid{' ' + kind if kind else ''}'>{body}</main>"
-        f"<footer class='foot'><span>trajectory-gate {__version__}</span>"
-        f"<span>cases: <span class='mono'>{esc(v.cfg.cases_dir)}</span></span>"
-        f"<span>report: <span class='mono'>{esc(v.cfg.report_dir)}</span></span>"
-        "<a href='/healthz'>health</a></footer>"
-        "<script src='/static/app.js' defer></script></body></html>"
+        f"<footer class='foot'>{foot}</footer>"
+        f"<script src='{esc(v.href('/static/app.js'))}' defer></script></body></html>"
     )
 
 
@@ -120,7 +152,7 @@ def timetable(v: View, current: str | None = None) -> str:
     rows = []
     for name in names:
         r = checked.get(name)
-        href = f"/cases/{esc(name)}" + ("#diverge" if r and r.get("divergence") else "")
+        href = esc(v.href(f"/cases/{name}")) + ("#diverge" if r and r.get("divergence") else "")
         cur = ' aria-current="page"' if name == current else ""
         if r is None:
             runs, result = "–", '<td class="result none">not checked</td>'
@@ -157,6 +189,10 @@ def run_panel(v: View) -> str:
                 f"its baseline, stopping once its verdict is settled), tools answered from the recording, then writes the report to {cfg.report_dir}.")
     rail = "".join(f'<li class="{esc(c["status"])}" title="{esc(c["case"])}"></li>' for c in run["cases"])
     rail += "<li></li>" * max((run["total"] or 0) - len(run["cases"]), 0)
+    if v.replay:  # a static copy: the button is shown as it was, but cannot run anything
+        return ('<div class="run">'
+                '<button type="button" class="btn" disabled>Run check</button>'
+                f'<p class="run-state">{v.replay.run_note}</p></div>')
     return (
         f'<div class="run" data-run data-running="{"true" if running else "false"}">'
         f'<button type="button" class="btn" data-action="run"{" disabled" if (running or not_ready) else ""}>Run check</button>'
@@ -185,7 +221,7 @@ def overview(v: View) -> str:
         note = (f"<p class='note'><b>Baselines from another model.</b> {len(stale)} of {len(record['cases'])} cases were judged against "
                 f"baselines measured on <span class='mono'>{esc(m['baseline'])}</span>; this check used <span class='mono'>{esc(m['now'])}</span>. "
                 "Their rates may not hold for this model: recalibrate with <code>tg calibrate</code>.</p>")
-    head = f"<section class='head'><h1>{esc(title)}</h1><p class='sub'>{sub}</p>{note}{run_panel(v)}</section>"
+    head = f"<section class='head'><h1>{esc(title)}</h1><p class='sub'>{sub}</p>{note}{_replay_note(v, '/')}{run_panel(v)}</section>"
 
     if v.record_error:
         lines = f"<h2>The last report could not be read</h2><p>{esc(v.record_error)}</p>"
@@ -205,40 +241,40 @@ def overview(v: View) -> str:
         if not failing and not undecided:
             lines = (f"<h2>Every case followed its approved route</h2><p>{record['counts']['replays']} replays across "
                      f"{record['counts']['cases']} cases. Open a case to see its recording, its rules and its runs.</p>"
-                     f"{route_families(record)}<p class='after'><a href='/report.html'>The full report as one file</a>, as uploaded by CI.</p>")
+                     f"{route_families(record, v.href)}<p class='after'><a href='{esc(v.href('/report.html'))}'>The full report as one file</a>, as uploaded by CI.</p>")
         else:
             sections = []
             if failing:
-                sections.append(f"<h2>Where the failing cases left the route</h2>{legend(failing + undecided)}{''.join(_drift_block(c) for c in failing)}")
+                sections.append(f"<h2>Where the failing cases left the route</h2>{legend(failing + undecided)}{''.join(_drift_block(v, c) for c in failing)}")
             if undecided:
                 sections.append(
                     "<h2 class='undecided-h'>Cases the runs could not decide</h2>"
                     "<p class='after-h'>Each deviated more than its baseline, but too little to call a regression with the runs allowed. "
                     "They do not fail the check. Re-run it, give the case looser rules, or recalibrate if its baseline is out of date.</p>"
-                    + ("" if failing else legend(undecided)) + "".join(_drift_block(c, reason=True) for c in undecided))
-            lines = "".join(sections) + "<p class='after'><a href='/report.html'>The full report as one file</a>, as uploaded by CI.</p>"
+                    + ("" if failing else legend(undecided)) + "".join(_drift_block(v, c, reason=True) for c in undecided))
+            lines = "".join(sections) + f"<p class='after'><a href='{esc(v.href('/report.html'))}'>The full report as one file</a>, as uploaded by CI.</p>"
     return frame(v, title, head + timetable(v) + f"<section class='lines' aria-label='Results'>{lines}</section>", active="check")
 
 
-def _drift_block(c: dict[str, Any], *, reason: bool = False) -> str:
+def _drift_block(v: View, c: dict[str, Any], *, reason: bool = False) -> str:
     """One case on the overview: where its runs left the route, and the line of the first run that did."""
     where = c.get("divergence")
     text = where["text"] if where else c["reason"]
     diagram = route_svg(c, ids=False, only=where["route"]) if where else ""
     why = f"<p class='why-small'>{esc(c['reason'])}</p>" if reason and where and c["reason"] else ""
-    return (f"<article class='drift'><h3><a href='/cases/{esc(c['case'])}#diverge'>{esc(c['case'])}</a>"
+    return (f"<article class='drift'><h3><a href='{esc(v.href('/cases/' + c['case']))}#diverge'>{esc(c['case'])}</a>"
             f"<span class='state {c['status']}'>{STATE_WORD[c['status']]}</span></h3>"
             f"<p>{esc(text)}</p>{why}{diagram}</article>")
 
 
-def route_families(record: dict[str, Any]) -> str:
+def route_families(record: dict[str, Any], href: Callable[[str], str] = same_path) -> str:
     """The distinct approved routes in a check and the cases that share each, most common first."""
     families: dict[tuple[str, ...], list[str]] = {}
     for c in record["cases"]:
         families.setdefault(tuple(s["tool"] for s in c["approved"]), []).append(c["case"])
     rows = "".join(
         f"<tr><td class='route-text mono'>{' ─ '.join(esc(t) for t in route) or 'no tool calls'}</td><td class='num'>{len(names)}</td>"
-        f"<td>{', '.join(f'<a href=\'/cases/{esc(n)}\'>{esc(n)}</a>' for n in names)}</td></tr>"
+        f"<td>{', '.join(f'<a href=\'{esc(href("/cases/" + n))}\'>{esc(n)}</a>' for n in names)}</td></tr>"
         for route, names in sorted(families.items(), key=lambda kv: (-len(kv[1]), kv[0]))
     )
     return ("<h3 class='families-h'>The approved routes</h3><div class='table-scroll'><table class='families'><thead><tr><th scope='col'>Route</th>"
@@ -247,7 +283,8 @@ def route_families(record: dict[str, Any]) -> str:
 
 def recordings(v: View) -> str:
     cfg = v.cfg
-    head = (f"<section class='head'><h1>Recordings</h1><p class='sub'>{meta_line(f'{len(v.cases)} in {cfg.cases_dir}', 'each is one approved run, reviewed like code')}</p></section>")
+    head = (f"<section class='head'><h1>Recordings</h1><p class='sub'>{meta_line(f'{len(v.cases)} in {cfg.cases_dir}', 'each is one approved run, reviewed like code')}</p>"
+            f"{_replay_note(v, '/recordings')}</section>")
     if not v.cases:
         body = (f"<section class='wide'><p>There are no recordings in <span class='mono'>{esc(cfg.cases_dir)}</span>. "
                 f"Make them with <code>tg record --cases {esc(cfg.cases_dir)}</code>, or start from an example with <code>tg init</code>.</p></section>")
@@ -262,7 +299,7 @@ def recordings(v: View) -> str:
         rec = c.recording
         route = _route_text(rec) or "<span class='none'>no tool calls</span>"
         recorded = (rec.source.get("recorded_at") or "")[:10]
-        rows.append(f'<tr><td class="case"><a href="/cases/{esc(c.name)}">{esc(c.name)}</a></td><td class="num">{len(rec.calls)}</td>'
+        rows.append(f'<tr><td class="case"><a href="{esc(v.href("/cases/" + c.name))}">{esc(c.name)}</a></td><td class="num">{len(rec.calls)}</td>'
                     f'<td class="route-text mono">{route}</td><td class="when">{esc(recorded)}</td>{result}</tr>')
     table = ("<section class='wide'><div class='table-scroll'><table class='recs'><thead><tr><th scope='col'>Case</th><th scope='col' class='num'>Steps</th>"
              "<th scope='col'>Approved route</th><th scope='col'>Recorded</th><th scope='col'>Last check</th></tr></thead>"
@@ -381,8 +418,8 @@ def case_page(v: View, case: str, found: Any, result: dict[str, Any] | None, rul
                   f"recorded with {rec.model.get('provider')}:{rec.model.get('request_model')}"]
     if rules:
         facts.append(f"compare {rules.compare}")
-    head = (f"<section class='head'><p class='crumb'><a href='/'>Check</a> <span aria-hidden='true'>/</span> {esc(case)}</p>"
-            f"<h1>{esc(case)}{state}</h1><p class='sub'>{meta_line(*facts)}</p></section>")
+    head = (f"<section class='head'><p class='crumb'><a href='{esc(v.href('/'))}'>Check</a> <span aria-hidden='true'>/</span> {esc(case)}</p>"
+            f"<h1>{esc(case)}{state}</h1><p class='sub'>{meta_line(*facts)}</p>{_replay_note(v, '/cases/' + case)}</section>")
 
     parts = []
     where = (result or {}).get("divergence")
@@ -421,19 +458,19 @@ def flaky(v: View) -> str:
     record = v.record
     head = ("<section class='head'><h1>Flaky cases</h1><p class='sub'>"
             + meta_line("cases whose verdict changed between recent checks, or whose baseline is high",
-                        when_text(record) if record else None) + "</p></section>")
+                        when_text(record) if record else None) + f"</p>{_replay_note(v, '/flaky')}</section>")
     if v.record_error:
         body = f"<section class='wide'><h2>The last report could not be read</h2><p>{esc(v.record_error)}</p></section>"
     elif not record:
         body = ("<section class='wide'><p>No check has run yet. Each check adds a line to <span class='mono'>history.jsonl</span> "
                 "in the report folder; this page compares the last five of the same agent and model.</p></section>")
     else:
-        body = f"<section class='wide flaky-page'>{flaky_table(record, link='/cases/')}</section>"
+        body = f"<section class='wide flaky-page'>{flaky_table(record, case_href=lambda name: v.href('/cases/' + name))}</section>"
     return frame(v, "Flaky cases", head + body, active="flaky")
 
 
 def not_found(v: View, case: str) -> str:
     body = (f"<section class='head'><h1>No case called {esc(case)}</h1><p class='sub'>There is no recording by that name in "
             f"{esc(v.cfg.cases_dir)}, and the last check has none either.</p></section>"
-            "<section class='wide'><p><a href='/'>Back to the check</a> or <a href='/recordings'>see every recording</a>.</p></section>")
+            f"<section class='wide'><p><a href='{esc(v.href('/'))}'>Back to the check</a> or <a href='{esc(v.href('/recordings'))}'>see every recording</a>.</p></section>")
     return frame(v, "Not found", body, active="")

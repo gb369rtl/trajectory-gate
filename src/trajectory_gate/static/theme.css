@@ -100,8 +100,18 @@ svg g.step:focus-visible .ring{stroke:var(--focus);stroke-width:2}
 .diff{font:400 13px/20px var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:8px 0 8px 12px;border-left:2px solid var(--ink)}
 .diff .del{color:var(--ink-2)}
 
+/* The replay band (tg replay-pages): a recording, said once at the top of every page, white on ink like a station sign */
+.replay-band{background:var(--ink);color:var(--ground);font-size:14px;line-height:20px}
+.replay-band p{max-width:1440px;margin:0 auto;padding:8px 24px;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 24px}
+.replay-band span:first-child{flex:1 1 360px}
+.replay-band b{font-weight:700}
+.replay-band .mono{font-size:13px}
+.replay-band a{color:var(--ground);white-space:nowrap}
+.replay-band a:focus-visible{outline-color:var(--ground)}
+
 @media (max-width:900px){
   .grid{padding:24px 16px 64px;column-gap:16px}
+  .replay-band p{padding:8px 16px}
   .timetable,.lines{grid-column:1/-1;position:static;max-height:none}
   .timetable{margin-bottom:32px}
 }
