@@ -36,6 +36,17 @@ The four cases added on 2026-11-27 (two conversations of two user turns, two inj
 - **A real finding about the model:** when the policy service failed, Haiku 5.5 retried it and then cancelled the order on every run, where the case's rules say it must stop and report the failure and must never cancel. The gate failed the case every time, as it should. The recording itself already broke those rules, which `tg record` did not say at the time; it now does (`feat(record): name a recording that breaks its own rules`).
 - **The flaky report did its job:** the timeout case deviates 19 times in 30 on the approved build, so it was listed as flaky instead of being allowed to fail and pass at random.
 
+**The same two checks, run again on 2026-11-28** for the replay pages (Claude Haiku 5.5, the same recordings and baselines, about $0.02 through the budget gate; records in [replay/data/haiku-cases/](replay/data/haiku-cases/)):
+
+| Case | Check, unchanged agent | Check, the "wobbly" build |
+|---|---|---|
+| address-change-two-turns | passed (5 of 5 matched) | **failed** (4 of 10 matched: `lookup_order` skipped in the first user turn) |
+| status-then-cancel | passed | passed |
+| fault-lookup-timeout | passed (9 of 15 matched) and listed as flaky | passed (9 of 15 matched) |
+| fault-policy-down | **failed: invariant broken** in 5 of 5 runs | **failed: invariant broken** in 5 of 5 runs |
+
+The verdicts are the same as on 2026-11-27. In the timeout case, every run that deviated in the unchanged agent's check passed `issue_refund` a differently worded free-text `reason`, which the case's rules compare exactly.
+
 ## The design's numbers (first written 2026-11-20, filled in 2026-11-27)
 
 The gate is built and tested, but **the study's numbers have not been measured yet**: every one needs a real model to drive the sample agent, and no key has been provided. Nothing below is an estimate. (This was the state on 2026-11-20; the study's first numbers are in the block above.)

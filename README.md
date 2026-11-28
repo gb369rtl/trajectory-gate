@@ -2,6 +2,8 @@
 
 A regression gate for agents in CI. Record a run of your agent once with its real tools and approve it like code; on every pull request, Trajectory Gate replays the recorded inputs against the new build with every tool answered from the recording, compares the sequence of tool calls with the approved one under a rules file, and fails the check when the agent drifts beyond its normal variation. The verdict lands in the job summary and a PR comment, the full report shows the step where each run left the approved route, and `tg serve` lets you browse recordings and reports and run the check from a browser.
 
+See it: https://gb369rtl.github.io/trajectory-gate/ (recorded runs, replayed)
+
 ![The check page: 24 of 30 cases of a drifted build fail, each shown at the step where its runs left the approved route](docs/check.png)
 
 <img src="docs/check-phone.png" alt="The same page on a phone" width="260"> <img src="docs/case.png" alt="One failing case, opened at the step where it diverged: the skipped check_policy call, the route diagram with a signal over the station, and the approved recording" width="560">
@@ -90,6 +92,7 @@ Keys come only from the environment; nothing reads or writes a key file, and no 
 | `tg check` | `--cases`, `--rules`, `--agent`, `--case NAME` (repeatable), `--report-dir` (`tg-report`), `--alpha` (0.01), `--workers`, `--comment`. Exit 0 passed, 1 failed, 2 could not run, 3 inconclusive |
 | `tg init` | `--dir`, `--cases`, `--rules`, `--workflow`, `--agent`, `--model`, `--action` |
 | `tg flaky` | `--report-dir` (`tg-report`), `--window` (5 checks), `--json`: the flaky-case report, with no replays |
+| `tg replay-pages` | `--out` (`_site`), `--root` (`.`): the static site of recorded runs that GitHub Pages serves, drawn by the same code as `tg serve` from `results/`, `replay/data/` and `examples/reports/`; no model is called |
 | `tg record`, `tg calibrate`, `tg preflight`, `tg import-otel`, `tg study` | see `tg <command> --help` |
 
 `tg check` writes `comment.md` (the PR comment), `summary.json`, `check.json` (every route the runs took and where each left the approved one; `tg serve` reads it) and `report.html` (one self-contained file, fonts included), and adds a line to `history.jsonl` (each case's verdict and counts, the last 200 checks), which the flaky-case report reads.
@@ -291,13 +294,15 @@ The study has run once, smaller than designed, with Claude Haiku 5.5: the first 
 uv run pytest
 ```
 
-They cover the format and its schema (single inputs byte for byte, and conversations), recording and OTel import, replay with misses and injected faults, the five comparison modes and optimal matching, every argument rule, suite and case rules, the binomial verdict with escalation and Holm's correction, the inconclusive verdict, early stopping (that it never changes a verdict, over 65 random patterns), the flaky-case report and quarantine, baselines from another model, the nightly workflow, the check record and where each run diverged, the PR comment and viewer, tool pre-flight, `tg init`, the Action's shell steps (run with bash as the runner would, with a stand-in uv), the example workflow's safety properties, the `tg serve` pages and JSON routes (running, stopping, empty and broken states, no key shown), the compose and image files, and the study's counting.
+They cover the format and its schema (single inputs byte for byte, and conversations), recording and OTel import, replay with misses and injected faults, the five comparison modes and optimal matching, every argument rule, suite and case rules, the binomial verdict with escalation and Holm's correction, the inconclusive verdict, early stopping (that it never changes a verdict, over 65 random patterns), the flaky-case report and quarantine, baselines from another model, the nightly workflow, the check record and where each run diverged, the PR comment and viewer, tool pre-flight, `tg init`, the Action's shell steps (run with bash as the runner would, with a stand-in uv), the example workflow's safety properties, the `tg serve` pages and JSON routes (running, stopping, empty and broken states, no key shown), the compose and image files, the study's counting, and the replay site (it builds from the committed records, every link and asset resolves under a subfolder, no absolute path, a label on every page, a stand-in never called a model).
 
 ## Layout
 
 ```
 action.yml         the GitHub Action;  Dockerfile, compose.yaml  the image and the viewer
 examples/          approved recordings (cases-offline, cases-extra), two real check reports, an example workflow
+replay/data/       four cases recorded with Claude Haiku 5.5 and two checks of them, for the replay site
+results/           the study with Claude Haiku 5.5: its rows, summary, recordings and baselines
 src/trajectory_gate/
   recording.py     trajectory-recording/v1 (schema in schemas/)
   harness.py       the tool seam, the recorder and a plain tool-using agent
@@ -310,6 +315,7 @@ src/trajectory_gate/
   preflight.py     tool-definition changes;  github.py  the comment upsert and Actions outputs
   scaffold.py      tg init;  targets.py  loading the agent and naming its model
   server.py        tg serve: routes, the check runner;  pages.py  its pages
+  replay_pages.py  tg replay-pages: those pages as a static site of recorded runs, plus the study
   static/          theme.css, app.css, app.js, Overpass fonts (OFL)
   sample/          the support-desk agent, its 30 cases, the rule-based stand-in, a drifted and a wobbly build,
                    and more cases (conversations, tool faults) in more.py
