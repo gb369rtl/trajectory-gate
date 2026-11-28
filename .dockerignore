@@ -11,3 +11,5 @@ study
 runs
 .env
 .env.*
+_site
+replay

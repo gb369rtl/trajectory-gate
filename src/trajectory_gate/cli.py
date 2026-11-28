@@ -9,6 +9,7 @@
     tg flaky      --report-dir tg-report   the cases that make the gate noisy, from the last checks
     tg import-otel trace.jsonl --case NAME --cases cases/   turn a trace into a case
     tg serve      --cases cases/           browse recordings and the last check, run it, on http://127.0.0.1:8070/
+    tg replay-pages --out _site            the static site of recorded runs (GitHub Pages), from this repository
 
 --agent names the agent under test as module:object (default: the sample support desk).
 Exit codes: 0 passed, 1 the gate failed, 2 the check could not run (the message says why),
@@ -266,6 +267,17 @@ def cmd_serve(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_replay_pages(args: argparse.Namespace) -> int:
+    from .replay_pages import NoRecords, build
+
+    try:
+        written = build(Path(args.root), Path(args.out))
+    except NoRecords as exc:
+        raise Unready(str(exc)) from None
+    print(f"{len(written)} pages in {args.out}, from the recorded runs under {args.root}")
+    return 0
+
+
 def cmd_import(args: argparse.Namespace) -> int:
     try:
         rec = to_recording(read_otlp(Path(args.trace)), args.case, trace_id=args.trace_id)
@@ -342,6 +354,10 @@ def main(argv: list[str] | None = None) -> int:
     fl.add_argument("--window", type=int, default=5, help="how many recent checks of the same agent and model to look back over")
     fl.add_argument("--json", action="store_true")
     fl.set_defaults(func=cmd_flaky)
+    rp = sub.add_parser("replay-pages", help="build the static site of recorded runs (for GitHub Pages) from the records in this repository")
+    rp.add_argument("--out", default="_site", help="folder for the site (replaced if it holds an earlier one)")
+    rp.add_argument("--root", default=".", help="the repository's root, which holds results/, examples/ and replay/data/")
+    rp.set_defaults(func=cmd_replay_pages)
     imp = sub.add_parser("import-otel", help="turn an OTLP JSON trace into a case")
     imp.add_argument("trace")
     imp.add_argument("--case", required=True)

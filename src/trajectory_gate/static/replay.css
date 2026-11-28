@@ -1,0 +1,65 @@
+/* tg replay-pages: the landing page and the study, around the pages of tg serve.
+   Extends theme.css and app.css; no new colours. */
+
+.lede{font-size:19px;line-height:28px;max-width:66ch;margin:8px 0 12px}
+.problem{max-width:72ch;color:var(--ink-2)}
+.problem a{color:var(--ink)}
+.after-h a,.after a{color:var(--ink)}
+
+/* The replays: a timetable of departures, one ruled row each */
+.replays{grid-column:1/9}
+.replays h2,.measured h2,.use h2,.own h2,.study-table h2,.examples h2{border-top:2px solid var(--ink);padding-top:12px}
+.replays ol{list-style:none;margin:0;padding:0}
+.replays li{border-top:1px solid var(--hair);padding:14px 0 16px}
+.replays li:first-child{border-top:0;padding-top:4px}
+.replays h3{font-size:17px;line-height:24px;margin:0 0 2px}
+.replays li .sub{font-size:14px;line-height:20px;margin-bottom:4px}
+.replays li p:last-child{margin:0;max-width:72ch}
+
+/* Measured numbers */
+.measured{grid-column:9/-1;align-self:start}
+.figures p{margin:0;padding:10px 0 12px;border-bottom:1px solid var(--hair);display:flex;flex-direction:column}
+.figures .big{font-size:28px;line-height:34px;font-weight:700}
+.figures .ci{color:var(--ink-2);font-size:13px;line-height:20px}
+.measured .sub{margin:12px 0 8px;font-size:14px}
+
+/* Use it, run it */
+.use{grid-column:1/7;margin-top:48px;min-width:0}
+.own{grid-column:7/-1;margin-top:48px;min-width:0}
+pre.code{font:400 13px/20px var(--mono);margin:8px 0 12px;padding:8px 0 8px 12px;border-left:2px solid var(--ink);white-space:pre;overflow-x:auto}
+
+/* The study */
+.study .intro{grid-column:1/9;max-width:76ch}
+.study .measured{grid-column:9/-1}
+.study-table,.examples{grid-column:1/-1;margin-top:40px;min-width:0}
+table.study{min-width:880px}
+table.study th,table.study td{vertical-align:top;height:auto;padding-top:8px;padding-bottom:8px}
+table.study tr.group th{font-size:15px;color:var(--ink);font-weight:700;padding-top:20px;border-bottom:1px solid var(--ink)}
+table.study th.change{font-weight:400;color:var(--ink);font-size:14px;border-bottom:1px solid var(--hair);width:24%}
+table.study th.change .mono{display:block;font-weight:600;font-size:14px}
+table.study .desc{display:block;color:var(--ink-2);font-size:13px;line-height:18px}
+table.study td.cases{width:32%}
+table.study .n{display:block;font-weight:600}
+table.study .nm{display:inline-block;margin:0 12px 0 0;font:400 12px/18px var(--mono);color:var(--ink-2)}
+table.study .nm b{color:var(--ink)}
+table.study .bl{color:var(--rule)}
+.findings-h{margin-top:24px}
+.findings{max-width:84ch;padding-left:20px;margin:4px 0 0}
+.findings li{margin:4px 0}
+.examples>.note{margin-bottom:8px}
+.example{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:8px 24px;border-top:1px solid var(--hair);padding:16px 0 20px}
+.example h3{font-size:17px;line-height:24px}
+.example h3 .mono{font-size:15px;margin-left:6px}
+.example .sub{font-size:14px;line-height:20px;margin-bottom:8px}
+.example .label{margin-top:8px}
+.ex-route{min-width:0;align-self:center}
+.ex-route .route{border-top:0}
+
+@media (max-width:900px){
+  .replays,.measured,.use,.own,.study .intro,.study .measured{grid-column:1/-1}
+  .measured{margin-top:32px}
+  .use{margin-top:40px}
+  .own{margin-top:24px}
+  .lede{font-size:17px;line-height:26px}
+  .example{grid-template-columns:minmax(0,1fr)}
+}

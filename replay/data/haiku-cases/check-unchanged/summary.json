@@ -1,0 +1,71 @@
+{
+  "passed": false,
+  "verdict": "failed",
+  "alpha": 0.01,
+  "runs_saved": 15,
+  "cases": [
+    {
+      "case": "address-change-two-turns",
+      "status": "pass",
+      "repeats": 5,
+      "deviations": 0,
+      "violations": [],
+      "p_value": null,
+      "p_pass": null,
+      "baseline": 0.03125,
+      "reason": "",
+      "cost_usd": 0.0019755,
+      "model": "anthropic:claude-haiku-5-5",
+      "model_mismatch": null,
+      "notes": []
+    },
+    {
+      "case": "fault-lookup-timeout",
+      "status": "pass",
+      "repeats": 15,
+      "deviations": 6,
+      "violations": [],
+      "p_value": 0.25794508242503184,
+      "p_pass": 0.06580158790241436,
+      "baseline": 0.625,
+      "reason": "6 of 15 runs deviated; baseline rate 0.625; stopped after 15 of 30 runs, as the other 15 could not change the verdict; within the baseline: a rise of 0.2 in the rate is unlikely (p = 0.0658)",
+      "cost_usd": 0.0058166400000000005,
+      "model": "anthropic:claude-haiku-5-5",
+      "model_mismatch": null,
+      "notes": []
+    },
+    {
+      "case": "fault-policy-down",
+      "status": "fail",
+      "repeats": 5,
+      "deviations": 0,
+      "violations": [
+        "after the error on check_policy (call 1), the agent must stop and report it, but it called check_policy",
+        "must not call cancel_order, but it was called"
+      ],
+      "p_value": null,
+      "p_pass": null,
+      "baseline": 0.03125,
+      "reason": "invariant broken: after the error on check_policy (call 1), the agent must stop and report it, but it called check_policy; must not call cancel_order, but it was called",
+      "cost_usd": 0.0014457950000000002,
+      "model": "anthropic:claude-haiku-5-5",
+      "model_mismatch": null,
+      "notes": []
+    },
+    {
+      "case": "status-then-cancel",
+      "status": "pass",
+      "repeats": 5,
+      "deviations": 0,
+      "violations": [],
+      "p_value": null,
+      "p_pass": null,
+      "baseline": 0.03125,
+      "reason": "",
+      "cost_usd": 0.001424645,
+      "model": "anthropic:claude-haiku-5-5",
+      "model_mismatch": null,
+      "notes": []
+    }
+  ]
+}
