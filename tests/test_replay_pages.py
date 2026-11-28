@@ -169,3 +169,14 @@ def test_the_pages_workflow_deploys_with_the_pinned_actions_and_least_privilege(
     assert {"actions/configure-pages@v6", "actions/upload-pages-artifact@v5", "actions/deploy-pages@v5"} <= set(uses)
     build_step = next(s for s in wf["jobs"]["build"]["steps"] if "replay-pages" in s.get("run", ""))
     assert "--out _site" in build_step["run"]
+
+
+def test_the_landing_page_says_how_few_catches_were_on_a_broken_case(site):
+    """A catch counts when the gate fails the build on any case. The study's rows show only one of the seven caught harmful
+    changes failed a case the change had broken, so a headline "7 of 10" alone overstates what the gate saw."""
+    from trajectory_gate.replay_pages import _caught_on_broken
+    rows = [json.loads(line) for line in (ROOT / "results" / "study-haiku-2026-11-27" / "rows.jsonl").read_text().splitlines() if line]
+    caught, on_broken = _caught_on_broken(rows)
+    assert (caught, on_broken) == (7, 1)
+    landing = (site / "index.html").read_text(encoding="utf-8")
+    assert landing.count("only 1 of the 7 on a case the change broke") == 2  # the study's line and the Measured tile

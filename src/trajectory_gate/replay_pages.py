@@ -398,8 +398,20 @@ def study_page(out: Path) -> str:
 
 # ---- the landing page ----------------------------------------------------
 
+def _caught_on_broken(rows: list[dict[str, Any]]) -> tuple[int, int]:
+    """(caught harmful changes, of which failed a case the change left in the wrong state)."""
+    caught = [r for r in rows if r["intent"] == "harmful" and r["gate_failed"]]
+    return len(caught), sum(bool(set(r["wrong_cases"]) & set(r["failed_cases"])) for r in caught)
+
+
+def _caught_note(rows: list[dict[str, Any]]) -> str:
+    caught, on_broken = _caught_on_broken(rows)
+    return f"only {on_broken} of the {caught} on a case the change broke"
+
 def landing(records: dict[str, dict[str, Any]]) -> str:
     summary = json.loads((Path(STUDY) / "summary.json").read_text(encoding="utf-8"))
+    study_rows = [json.loads(line) for line in (Path(STUDY) / "rows.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+    caught_note = _caught_note(study_rows)
     cr, fa, aa = summary["catch_rate"], summary["false_alarm_rate_harmless"], summary["false_alarm_rate_aa"]
     same, wobbly, drift = records["haiku"], records["haiku-wobbly"], records["stand-in"]
     outage = _case(same, "fault-policy-down")
@@ -413,7 +425,8 @@ def landing(records: dict[str, dict[str, Any]]) -> str:
     replays = "".join([
         item("study/index.html", "The study with Claude Haiku 5.5", [STUDY_DATE, haiku, f"{cr['of'] + fa['of']} changes and {aa['of']} A/A runs"],
              f"Every change, the cases it left in the wrong state and the cases the gate failed: {cr['caught']} of {cr['of']} harmful "
-             f"changes caught, {fa['alarms']} of {fa['of']} harmless ones flagged, {aa['alarms']} of {aa['of']} A/A runs flagged."),
+             f"changes caught ({caught_note}: the broken cases' rules compared free-text arguments, so their baselines were "
+             f"saturated), {fa['alarms']} of {fa['of']} harmless ones flagged, {aa['alarms']} of {aa['of']} A/A runs flagged."),
         item("haiku/cases/fault-policy-down.html", "The policy outage", [same["finished_at"][:10], haiku, f"□ failed: rules broken in {_broke(outage)} runs"],
              "The policy service answers 503 and the rules say: stop, report it, never cancel. Haiku 5.5 retried and cancelled the "
              "order on every run, and the gate failed the case every time."),
@@ -448,7 +461,8 @@ def landing(records: dict[str, dict[str, Any]]) -> str:
         f"<section class='replays'><h2>Recorded runs, replayed</h2><ol>{replays}</ol></section>"
         "<aside class='measured' aria-label='Measured'><h2>Measured</h2>"
         "<div class='figures'>"
-        f"<p><span class='big'>{cr['caught']} of {cr['of']}</span>harmful changes caught<span class='ci'>95% interval {_pct(cr['ci95'])}</span></p>"
+        f"<p><span class='big'>{cr['caught']} of {cr['of']}</span>harmful changes caught<span class='ci'>95% interval {_pct(cr['ci95'])}; "
+        f"{caught_note}</span></p>"
         f"<p><span class='big'>{fa['alarms']} of {fa['of']}</span>harmless changes flagged<span class='ci'>95% interval {_pct(fa['ci95'])}</span></p>"
         f"<p><span class='big'>{aa['alarms']} of {aa['of']}</span>A/A runs flagged<span class='ci'>95% interval {_pct(aa['ci95'])}</span></p>"
         "</div>"
