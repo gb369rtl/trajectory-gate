@@ -47,7 +47,7 @@ The gate is built and tested, but **the study's numbers have not been measured y
 | False alarm rate on the 20 harmless changes, with a 95% interval | 3 of 10, 11-60% (the first 10) | the other 10 |
 | False alarm rate in A/A runs of the unchanged agent | 0 of 5, 0-43% | the full 20 A/A runs |
 | Minutes added to CI for 30 cases | 4.3 min median per change, on a shared machine (above) | a run on a quiet machine |
-| A live check on a GitHub pull request | not done | the repository now exists (private, 2026-11-28); a test pull request using the Action |
+| A live check on a GitHub pull request | not done | the repository is public since 2026-11-28 and the Action is released as `v1`; a test pull request using it |
 
 ## Offline re-run on the Linux server (2026-11-27)
 

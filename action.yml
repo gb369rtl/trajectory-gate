@@ -2,7 +2,7 @@
 # against the rules, put the verdict table in the job summary, upload the HTML
 # report, and fail the job when the gate fails.
 #
-#   - uses: gb369rtl/trajectory-gate@main
+#   - uses: gb369rtl/trajectory-gate@v1
 #     env:
 #       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
 #     with:
