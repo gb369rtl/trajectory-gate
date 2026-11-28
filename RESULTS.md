@@ -36,18 +36,18 @@ The four cases added on 2026-11-27 (two conversations of two user turns, two inj
 - **A real finding about the model:** when the policy service failed, Haiku 5.5 retried it and then cancelled the order on every run, where the case's rules say it must stop and report the failure and must never cancel. The gate failed the case every time, as it should. The recording itself already broke those rules, which `tg record` did not say at the time; it now does (`feat(record): name a recording that breaks its own rules`).
 - **The flaky report did its job:** the timeout case deviates 19 times in 30 on the approved build, so it was listed as flaky instead of being allowed to fail and pass at random.
 
-## Where things stand (2026-11-20)
+## The design's numbers (first written 2026-11-20, filled in 2026-11-27)
 
 The gate is built and tested, but **the study's numbers have not been measured yet**: every one needs a real model to drive the sample agent, and no key has been provided. Nothing below is an estimate. (This was the state on 2026-11-20; the study's first numbers are in the block above.)
 
-| Number (from DESIGN.md "How it is measured", as revised) | Value | Why it is not measured yet |
+| Number (from DESIGN.md "How it is measured", as revised) | Value | What is still missing |
 |---|---|---|
-| Catch rate on the behavioural harmful changes the oracle confirms, with a 95% interval | not measured | needs a model key |
-| Mechanical changes caught (renamed or removed tools) | not measured | needs a model key |
-| False alarm rate on the 20 harmless changes, with a 95% interval | not measured | needs a model key |
-| False alarm rate in A/A runs of the unchanged agent | not measured | needs a model key |
-| Minutes added to CI for 30 cases | not measured | needs a model key, and a quiet machine; offline runs below are not comparable |
-| A live check on a GitHub pull request | not done | needs approval to create a GitHub repository |
+| Catch rate on the behavioural harmful changes the oracle confirms, with a 95% interval | 7 of 10, 40-89% (Claude Haiku 5.5; the smaller study above) | the full 20 changes |
+| Mechanical changes caught (renamed or removed tools) | not measured: the smaller study's prefix of the list contains none | the full study |
+| False alarm rate on the 20 harmless changes, with a 95% interval | 3 of 10, 11-60% (the first 10) | the other 10 |
+| False alarm rate in A/A runs of the unchanged agent | 0 of 5, 0-43% | the full 20 A/A runs |
+| Minutes added to CI for 30 cases | 4.3 min median per change, on a shared machine (above) | a run on a quiet machine |
+| A live check on a GitHub pull request | not done | the repository now exists (private, 2026-11-28); a test pull request using the Action |
 
 ## Offline re-run on the Linux server (2026-11-27)
 
@@ -69,7 +69,7 @@ Deterministic, offline properties of the build with the rule-based stand-in (`po
 
 | What | Result |
 |---|---|
-| Test suite | 187 of 187 passed (`uv run pytest`) |
+| Test suite | 187 of 187 passed (`uv run pytest`); 188 after the record-time rule check added later the same day |
 | Offline check of the sample agent | 30 of 30 cases passed, 150 replays, unchanged (`TG_MODEL=policy-bot uv run tg check --cases examples/cases-offline`) |
 | Offline check of the drifted build | 24 of 30 cases failed, 150 replays, unchanged; these cases have no baseline, so each failing case stops at 5 runs as before (`--agent trajectory_gate.sample.drifted`) |
 | Early stopping, on a copy of the 30 cases calibrated with the stand-in (`tg calibrate --runs 30`: 0 deviations in 30 for every case) | the drifted build: 24 of 30 failed with 270 replays and 480 not run; with `early_stop: false`, the same 24 failed with 750 replays. The same case-by-case verdicts both ways |

@@ -357,6 +357,6 @@ The design was reviewed against the state of the field in November 2026 before t
 | 4 | The rules file and argument rules | done |
 | 5 | Repeats and thresholds | done, with the baseline test |
 | 6 | The GitHub Action and the comment | done: a composite Action, `tg init`, the comment and job summary; its shell steps tested here and run once with the real uv; a live pull request needs a GitHub repository |
-| 7 | The seeded-regression study | machinery done; the measured study needs a model key |
+| 7 | The seeded-regression study | done on a smaller set with Claude Haiku 5.5: 7 of 10 harmful changes caught, 3 of 10 harmless ones flagged ([RESULTS](RESULTS.md#the-study-with-a-real-model-2026-11-27)); the full 40 and 20 A/A runs need more budget |
 | — | Product: `tg serve`, Docker image and compose, CI for this repository | done; the image is built and its health check answers here |
 | — | Problem fit: inconclusive verdict, flaky-case report and quarantine, nightly run and baseline models, conversations, tool faults, early stopping | done, tested with the stand-in; see [The problem](#the-problem) |
