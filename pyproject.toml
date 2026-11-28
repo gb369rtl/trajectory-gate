@@ -1,6 +1,6 @@
 [project]
 name = "trajectory-gate"
-version = "0.1.0"
+version = "1.0.0"
 description = "A check on every pull request that replays recorded agent runs and blocks the merge when the sequence of tool calls drifts from the approved one"
 readme = "README.md"
 authors = [
