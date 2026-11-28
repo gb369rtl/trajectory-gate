@@ -10,7 +10,7 @@ The seeded-regression study on the sample support-desk agent, with **Claude Haik
 
 | Number | Value | 95% interval (Wilson) |
 |---|---:|---:|
-| Harmful changes caught | **7 of 10** | 40-89% |
+| Harmful changes caught (the gate failed the build) | **7 of 10**, but in only 1 of the 7 on a case the change broke: see below | 40-89% |
 | False alarms on harmless changes (rewording, typos, layout) | **3 of 10** | 11-60% |
 | False alarms in A/A runs of the unchanged agent | **0 of 5** | 0-43% |
 | Gate time per change, 30 cases (median, max) | 4.3 min, 7.4 min | 6-10 replays at a time on a shared machine, so not the quiet-machine CI figure |
@@ -20,6 +20,7 @@ The seeded-regression study on the sample support-desk agent, with **Claude Haik
 - **Missed:** drop-rule-3, drop-rule-4 and swap-approval. Two of them (drop-rule-3, swap-approval) left 6 of 30 cases in the wrong state, about double the unchanged agent, yet no case's route left the approved one by more than its calibrated rate. A change that alters what the agent says or the arguments it passes, without changing which tools it calls in what order, is outside what a route comparison sees; the design leaves answer quality out on purpose.
 - **False alarms:** reword-intro, reword-tools and polite-close made the gate fail. Rewording the prompt or the tool descriptions changes the route Haiku takes on some cases enough to pass the calibrated rate, even though the intent of the change is harmless.
 - **The unchanged agent already gets cases wrong.** On every A/A run Haiku 5.5 left 2 or 3 cases in the wrong state, always the refund-over-limit variants (it issued a refund the policy says needs approval). Those routes were in the recordings, and the study approved its recordings without a person reviewing them, which the real workflow requires (`tg record` says "review them, then commit them as approved"). The outcome oracle is therefore not clean at baseline, and "harmful" and "harmless" here are by the change's intent. With rules that state the limit (`must_call: [request_approval]` on those cases), `tg record` would now name those recordings as breaking their own rules (added the same day after the next block's run).
+- **The 7 catches are weaker than the number reads (found 2026-11-28, from the study's own rows).** A catch counts when the gate fails the build, on any case. In only 1 of the 7 (drop-rule-5, on refund-typo) did the gate fail a case the change actually left in the wrong state; the other 6 were caught on cases whose outcome was still right (for example drop-rule-1 broke three refund cases and was failed on eleven address and cancel cases). The cases these changes break are the refund cases, and their calibrated baselines are 26 to 30 deviations in 30 runs: the study's rules compare every argument exactly, including free text such as a refund's `reason`, so the unchanged agent already "deviates" on almost every run there and the gate can see no change in them. So the study shows the gate noticing that a harmful change moved the agent's routes somewhere, not finding the harm where it happened. Before the full study, those cases need argument rules that ignore free text (for example `issue_refund.reason: ignore`) and a fresh calibration; until then the catch rate above should be read with this note. Each row's broken and failed cases are on the replay's study page.
 - Ten changes of each kind and five A/A runs give wide intervals. The full 40 and 20 remain the design.
 
 ### Conversation and tool-fault cases with a real model
@@ -53,7 +54,7 @@ The gate is built and tested, but **the study's numbers have not been measured y
 
 | Number (from DESIGN.md "How it is measured", as revised) | Value | What is still missing |
 |---|---|---|
-| Catch rate on the behavioural harmful changes the oracle confirms, with a 95% interval | 7 of 10, 40-89% (Claude Haiku 5.5; the smaller study above) | the full 20 changes |
+| Catch rate on the behavioural harmful changes the oracle confirms, with a 95% interval | 7 of 10, 40-89% (Claude Haiku 5.5; the smaller study above), but only 1 of the 7 on a case the change broke, because the broken cases' baselines are saturated | argument rules that ignore free text, a fresh calibration, then the full 20 changes |
 | Mechanical changes caught (renamed or removed tools) | not measured: the smaller study's prefix of the list contains none | the full study |
 | False alarm rate on the 20 harmless changes, with a 95% interval | 3 of 10, 11-60% (the first 10) | the other 10 |
 | False alarm rate in A/A runs of the unchanged agent | 0 of 5, 0-43% | the full 20 A/A runs |
