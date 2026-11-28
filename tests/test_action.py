@@ -20,7 +20,7 @@ import pytest
 import yaml
 from test_gate import setup_cases
 
-from trajectory_gate.scaffold import workflow_text
+from trajectory_gate.scaffold import ACTION_REF, workflow_text
 
 ROOT = Path(__file__).resolve().parents[1]
 ACTION = yaml.safe_load((ROOT / "action.yml").read_text(encoding="utf-8"))
@@ -42,6 +42,16 @@ def test_the_action_is_composite_with_the_inputs_a_team_sets():
 def test_the_example_workflow_is_what_tg_init_writes_for_your_own_agent():
     example = (ROOT / "examples" / "github" / "trajectory-gate.yml").read_text(encoding="utf-8")
     assert example == workflow_text(agent="my_agent.gate", model="anthropic:claude-opus-5-5")
+
+
+def test_every_uses_line_names_the_released_major_tag():
+    """gb369rtl/trajectory-gate@v1 is the tag a user pins; the README, the action's own header and the example agree."""
+    assert ACTION_REF == "gb369rtl/trajectory-gate@v1"
+    example = (ROOT / "examples" / "github" / "trajectory-gate.yml").read_text(encoding="utf-8")
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    header = (ROOT / "action.yml").read_text(encoding="utf-8")
+    assert f"uses: {ACTION_REF}\n" in example and f"- uses: {ACTION_REF} " in readme and f"#   - uses: {ACTION_REF}\n" in header
+    assert "trajectory-gate@main" not in example + readme + header
 
 
 def _env(step: dict, inputs: dict[str, str], context: dict[str, str]) -> dict[str, str]:

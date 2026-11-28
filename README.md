@@ -59,7 +59,7 @@ TG_MODEL=policy-bot uv run tg check --cases examples/cases-offline --agent traje
 
 ```
 uv run tg init --dir path/to/your/repo
-# once this repository is published on GitHub, from your repository's root:
+# or straight from GitHub, from your repository's root:
 uvx --from git+https://github.com/gb369rtl/trajectory-gate tg init
 ```
 
@@ -107,7 +107,7 @@ ssh -L 8070:127.0.0.1:8070 user@host
 **GitHub Actions.** This repository is a composite Action ([action.yml](action.yml)). It installs uv, runs `tg check` in your repository with `uv run --with <the action> tg`, so a uv project's own dependencies are there for your agent, writes the verdict table to the job summary, uploads the report folder as an artifact, and fails the job when the gate fails.
 
 ```yaml
-- uses: gb369rtl/trajectory-gate@main    # pin a tag or commit once you adopt it
+- uses: gb369rtl/trajectory-gate@v1    # follows 1.x; pin @v1.0.0 or a commit for an exact version
   env:
     ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
   with:

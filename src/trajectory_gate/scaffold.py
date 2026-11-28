@@ -20,7 +20,7 @@ from .sample.scripted import policy_bot
 from .sample.support import TOOL_SPECS, Shop, make_agent
 from .targets import DEFAULT_AGENT
 
-ACTION_REF = "gb369rtl/trajectory-gate@main"
+ACTION_REF = "gb369rtl/trajectory-gate@v1"  # the major tag; v1.0.0 pins the exact release
 EXAMPLE_CASE = "example-refund-over-limit"
 EXAMPLE_INPUT = "Refund order 4471, it arrived broken."
 

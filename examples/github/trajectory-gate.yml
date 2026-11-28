@@ -74,7 +74,7 @@ jobs:
 
       - name: Trajectory check
         if: steps.changes.outputs.relevant == 'true' && (!github.event.pull_request.head.repo.fork || contains(github.event.pull_request.labels.*.name, 'run-trajectory-gate'))
-        uses: gb369rtl/trajectory-gate@main
+        uses: gb369rtl/trajectory-gate@v1
         env:
           # The key for the provider in `model`; the others are ignored.
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
