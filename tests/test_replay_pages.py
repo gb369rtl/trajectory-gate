@@ -156,3 +156,16 @@ def test_the_recorded_data_holds_no_keys_or_local_paths():
             assert not re.search(r"sk-ant-|sk-[A-Za-z0-9]{20}|AIza[0-9A-Za-z_-]{20}|gh[pousr]_[A-Za-z0-9]{20}", text), path
             assert "/home/" not in text, path
 
+
+def test_the_pages_workflow_deploys_with_the_pinned_actions_and_least_privilege():
+    import yaml
+
+    wf = yaml.safe_load((ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8"))
+    triggers = wf[True] if True in wf else wf["on"]
+    assert triggers["push"] == {"branches": ["main"]} and "workflow_dispatch" in triggers
+    assert wf["permissions"] == {"contents": "read", "pages": "write", "id-token": "write"}
+    assert wf["concurrency"]["group"] == "pages"
+    uses = [s["uses"] for job in wf["jobs"].values() for s in job["steps"] if "uses" in s]
+    assert {"actions/configure-pages@v6", "actions/upload-pages-artifact@v5", "actions/deploy-pages@v5"} <= set(uses)
+    build_step = next(s for s in wf["jobs"]["build"]["steps"] if "replay-pages" in s.get("run", ""))
+    assert "--out _site" in build_step["run"]
