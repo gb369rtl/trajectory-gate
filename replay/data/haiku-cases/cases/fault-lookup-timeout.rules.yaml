@@ -1,0 +1,16 @@
+rules: trajectory-rules/v1
+compare: superset
+order:
+- - check_policy
+  - issue_refund
+faults:
+- tool: lookup_order
+  call: 1
+  fault: timeout
+  then: retry
+baseline:
+  runs: 30
+  deviations: 19
+  measured_on: unknown
+  model: anthropic:claude-haiku-5-5
+  served_by: claude-haiku-5-5

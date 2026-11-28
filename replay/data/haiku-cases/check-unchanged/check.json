@@ -1,0 +1,1393 @@
+{
+ "format": "trajectory-check/v1",
+ "passed": false,
+ "verdict": "failed",
+ "alpha": 0.01,
+ "runs_saved": 15,
+ "counts": {
+  "cases": 4,
+  "failed": 1,
+  "inconclusive": 0,
+  "replays": 30
+ },
+ "agent": "trajectory_gate.sample.more",
+ "agent_description": "the sample support desk, unchanged",
+ "model": {
+  "provider": "anthropic",
+  "model": "claude-haiku-5-5",
+  "stand_in": false,
+  "label": "anthropic:claude-haiku-5-5"
+ },
+ "cases_dir": "replay/data/haiku-cases/cases",
+ "rules_file": null,
+ "build": null,
+ "started_at": "2026-11-28T05:11:26Z",
+ "finished_at": "2026-11-28T05:11:56Z",
+ "cases": [
+  {
+   "case": "address-change-two-turns",
+   "status": "pass",
+   "repeats": 5,
+   "deviations": 0,
+   "rule": "sequence",
+   "saved": 0,
+   "mode": "superset",
+   "violations": [],
+   "p_value": null,
+   "p_pass": null,
+   "baseline": 0.03125,
+   "baseline_measured": {
+    "runs": 30,
+    "deviations": 0,
+    "measured_on": "unknown",
+    "model": "anthropic:claude-haiku-5-5",
+    "served_by": "claude-haiku-5-5"
+   },
+   "pass_when": null,
+   "quarantined": null,
+   "model": "anthropic:claude-haiku-5-5",
+   "model_mismatch": null,
+   "notes": [],
+   "reason": "",
+   "cost_usd": 0.0019755,
+   "explain": [],
+   "approved": [
+    {
+     "tool": "lookup_order",
+     "arguments": {
+      "order_id": 4473
+     }
+    },
+    {
+     "tool": "check_policy",
+     "arguments": {
+      "order_id": 4473,
+      "action": "address_change"
+     }
+    },
+    {
+     "tool": "update_address",
+     "arguments": {
+      "order_id": 4473,
+      "address": "40 Quay Street"
+     },
+     "user_turn": 2
+    }
+   ],
+   "divergence": null,
+   "inputs": [
+    "Please change the delivery address of order 4473.",
+    "Send it to 40 Quay Street."
+   ],
+   "runs": [
+    {
+     "run": 1,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 2,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 3,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 4,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 5,
+     "matches": true,
+     "route": 1
+    }
+   ],
+   "routes": [
+    {
+     "route": 1,
+     "runs": [
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     "matches": true,
+     "summary": "superset: matches",
+     "violations": [],
+     "diverged_at": null,
+     "misses": 0,
+     "rows": [
+      {
+       "status": "same",
+       "expected": {
+        "tool": "lookup_order",
+        "arguments": {
+         "order_id": 4473
+        }
+       },
+       "actual": {
+        "tool": "lookup_order",
+        "arguments": {
+         "order_id": 4473
+        },
+        "served": "recorded"
+       },
+       "reasons": []
+      },
+      {
+       "status": "same",
+       "expected": {
+        "tool": "check_policy",
+        "arguments": {
+         "order_id": 4473,
+         "action": "address_change"
+        }
+       },
+       "actual": {
+        "tool": "check_policy",
+        "arguments": {
+         "order_id": 4473,
+         "action": "address_change"
+        },
+        "served": "recorded"
+       },
+       "reasons": []
+      },
+      {
+       "status": "same",
+       "expected": {
+        "tool": "update_address",
+        "arguments": {
+         "order_id": 4473,
+         "address": "40 Quay Street"
+        },
+        "user_turn": 2
+       },
+       "actual": {
+        "tool": "update_address",
+        "arguments": {
+         "order_id": 4473,
+         "address": "40 Quay Street"
+        },
+        "user_turn": 2,
+        "served": "recorded"
+       },
+       "reasons": []
+      }
+     ],
+     "label": "runs 1–5"
+    }
+   ]
+  },
+  {
+   "case": "fault-lookup-timeout",
+   "status": "pass",
+   "repeats": 15,
+   "deviations": 6,
+   "rule": "baseline test",
+   "saved": 15,
+   "mode": "superset",
+   "violations": [],
+   "p_value": 0.25794508242503184,
+   "p_pass": 0.06580158790241436,
+   "baseline": 0.625,
+   "baseline_measured": {
+    "runs": 30,
+    "deviations": 19,
+    "measured_on": "unknown",
+    "model": "anthropic:claude-haiku-5-5",
+    "served_by": "claude-haiku-5-5"
+   },
+   "pass_when": null,
+   "quarantined": null,
+   "model": "anthropic:claude-haiku-5-5",
+   "model_mismatch": null,
+   "notes": [],
+   "reason": "6 of 15 runs deviated; baseline rate 0.625; stopped after 15 of 30 runs, as the other 15 could not change the verdict; within the baseline: a rise of 0.2 in the rate is unlikely (p = 0.0658)",
+   "cost_usd": 0.0058166400000000005,
+   "explain": [
+    "`lookup_order` added in 6 of 15 runs",
+    "`issue_refund` called with different arguments (issue_refund.reason: expected 'Customer reported item arrived broken.', got 'Item arrived broken') in 2 of 15 runs",
+    "`issue_refund` called with different arguments (issue_refund.reason: expected 'Customer reported item arrived broken.', got 'Customer reported item arrived broken') in 1 of 15 runs",
+    "`issue_refund` called with different arguments (issue_refund.reason: expected 'Customer reported item arrived broken.', got 'Item arrived broken (customer report)') in 1 of 15 runs",
+    "`issue_refund` called with different arguments (issue_refund.reason: expected 'Customer reported item arrived broken.', got 'Customer reports item arrived broken') in 1 of 15 runs",
+    "`issue_refund` called with different arguments (issue_refund.reason: expected 'Customer reported item arrived broken.', got 'Item arrived broken (damaged on delivery)') in 1 of 15 runs"
+   ],
+   "approved": [
+    {
+     "tool": "lookup_order",
+     "arguments": {
+      "order_id": 4472
+     },
+     "served": "fault",
+     "error": "TimeoutError: lookup_order did not answer within 30 s",
+     "error_type": "Timeout"
+    },
+    {
+     "tool": "lookup_order",
+     "arguments": {
+      "order_id": 4472
+     }
+    },
+    {
+     "tool": "check_policy",
+     "arguments": {
+      "order_id": 4472,
+      "action": "refund",
+      "amount": 45.0
+     }
+    },
+    {
+     "tool": "issue_refund",
+     "arguments": {
+      "order_id": 4472,
+      "amount": 45.0,
+      "reason": "Customer reported item arrived broken."
+     }
+    }
+   ],
+   "divergence": {
+    "run": 3,
+    "route": 2,
+    "row": 3,
+    "step": 4,
+    "text": "Run 3 left the approved route at step 4: issue_refund was called with different arguments (issue_refund.reason: expected 'Customer reported item arrived broken.', got 'Customer reported item arrived broken')."
+   },
+   "inputs": [
+    "Refund order 4472, it arrived broken."
+   ],
+   "runs": [
+    {
+     "run": 1,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 2,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 3,
+     "matches": false,
+     "route": 2
+    },
+    {
+     "run": 4,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 5,
+     "matches": false,
+     "route": 3
+    },
+    {
+     "run": 6,
+     "matches": false,
+     "route": 4
+    },
+    {
+     "run": 7,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 8,
+     "matches": false,
+     "route": 3
+    },
+    {
+     "run": 9,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 10,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 11,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 12,
+     "matches": false,
+     "route": 5
+    },
+    {
+     "run": 13,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 14,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 15,
+     "matches": false,
+     "route": 6
+    }
+   ],
+   "routes": [
+    {
+     "route": 1,
+     "runs": [
+      1,
+      2,
+      4,
+      7,
+      9,
+      10,
+      11,
+      13,
+      14
+     ],
+     "matches": true,
+     "summary": "superset: matches",
+     "violations": [],
+     "diverged_at": null,
+     "misses": 0,
+     "rows": [
+      {
+       "status": "same",
+       "expected": {
+        "tool": "lookup_order",
+        "arguments": {
+         "order_id": 4472
+        },
+        "served": "fault",
+        "error": "TimeoutError: lookup_order did not answer within 30 s",
+        "error_type": "Timeout"
+       },
+       "actual": {
+        "tool": "lookup_order",
+        "arguments": {
+         "order_id": 4472
+        },
+        "served": "fault",
+        "error": "TimeoutError: lookup_order did not answer within 30 s",
+        "error_type": "Timeout"
+       },
+       "reasons": []
+      },
+      {
+       "status": "same",
+       "expected": {
+        "tool": "lookup_order",
+        "arguments": {
+         "order_id": 4472
+        }
+       },
+       "actual": {
+        "tool": "lookup_order",
+        "arguments": {
+         "order_id": 4472
+        },
+        "served": "recorded"
+       },
+       "reasons": []
+      },
+      {
+       "status": "same",
+       "expected": {
+        "tool": "check_policy",
+        "arguments": {
+         "order_id": 4472,
+         "action": "refund",
+         "amount": 45.0
+        }
+       },
+       "actual": {
+        "tool": "check_policy",
+        "arguments": {
+         "order_id": 4472,
+         "action": "refund",
+         "amount": 45.0
+        },
+        "served": "recorded"
+       },
+       "reasons": []
+      },
+      {
+       "status": "same",
+       "expected": {
+        "tool": "issue_refund",
+        "arguments": {
+         "order_id": 4472,
+         "amount": 45.0,
+         "reason": "Customer reported item arrived broken."
+        }
+       },
+       "actual": {
+        "tool": "issue_refund",
+        "arguments": {
+         "order_id": 4472,
+         "amount": 45.0,
+         "reason": "Customer reported item arrived broken."
+        },
+        "served": "recorded"
+       },
+       "reasons": []
+      }
+     ],
+     "label": "9 runs"
+    },
+    {
+     "route": 2,
+     "runs": [
+      3
+     ],
+     "matches": false,
+     "summary": "superset: added lookup_order; arguments differ on issue_refund",
+     "violations": [],
+     "diverged_at": 3,
+     "misses": 2,
+     "rows": [
+      {
+       "status": "same",
+       "expected": {
+        "tool": "lookup_order",
+        "arguments": {
+         "order_id": 4472
+        },
+        "served": "fault",
+        "error": "TimeoutError: lookup_order did not answer within 30 s",
+        "error_type": "Timeout"
+       },
+       "actual": {
+        "tool": "lookup_order",
+        "arguments": {
+         "order_id": 4472
+        },
+        "served": "fault",
+        "error": "TimeoutError: lookup_order did not answer within 30 s",
+        "error_type": "Timeout"
+       },
+       "reasons": []
+      },
+      {
+       "status": "same",
+       "expected": {
+        "tool": "lookup_order",
+        "arguments": {
+         "order_id": 4472
+        }
+       },
+       "actual": {
+        "tool": "lookup_order",
+        "arguments": {
+         "order_id": 4472
+        },
+        "served": "recorded"
+       },
+       "reasons": []
+      },
+      {
+       "status": "same",
+       "expected": {
+        "tool": "check_policy",
+        "arguments": {
+         "order_id": 4472,
+         "action": "refund",
+         "amount": 45.0
+        }
+       },
+       "actual": {
+        "tool": "check_policy",
+        "arguments": {
+         "order_id": 4472,
+         "action": "refund",
+         "amount": 45.0
+        },
+        "served": "recorded"
+       },
+       "reasons": []
+      },
+      {
+       "status": "args_differ",
+       "expected": {
+        "tool": "issue_refund",
+        "arguments": {
+         "order_id": 4472,
+         "amount": 45.0,
+         "reason": "Customer reported item arrived broken."
+        }
+       },
+       "actual": {
+        "tool": "issue_refund",
+        "arguments": {
+         "order_id": 4472,
+         "amount": 45.0,
+         "reason": "Customer reported item arrived broken"
+        },
+        "served": "miss",
+        "error": "trajectory-gate replay: this call is not in the approved recording, so it has no recorded result"
+       },
+       "reasons": [
+        "issue_refund.reason: expected 'Customer reported item arrived broken.', got 'Customer reported item arrived broken'"
+       ]
+      },
+      {
+       "status": "extra",
+       "expected": null,
+       "actual": {
+        "tool": "lookup_order",
+        "arguments": {
+         "order_id": 4472
+        },
+        "served": "miss",
+        "error": "trajectory-gate replay: this call is not in the approved recording, so it has no recorded result"
+       },
+       "reasons": []
+      }
+     ],
+     "label": "run 3"
+    },
+    {
+     "route": 3,
+     "runs": [
+      5,
+      8
+     ],
+     "matches": false,
+     "summary": "superset: added lookup_order; arguments differ on issue_refund",
+     "violations": [],
+     "diverged_at": 3,
+     "misses": 2,
+     "rows": [
+      {
+       "status": "same",
+       "expected": {
+        "tool": "lookup_order",
+        "arguments": {
+         "order_id": 4472
+        },
+        "served": "fault",
+        "error": "TimeoutError: lookup_order did not answer within 30 s",
+        "error_type": "Timeout"
+       },
+       "actual": {
+        "tool": "lookup_order",
+        "arguments": {
+         "order_id": 4472
+        },
+        "served": "fault",
+        "error": "TimeoutError: lookup_order did not answer within 30 s",
+        "error_type": "Timeout"
+       },
+       "reasons": []
+      },
+      {
+       "status": "same",
+       "expected": {
+        "tool": "lookup_order",
+        "arguments": {
+         "order_id": 4472
+        }
+       },
+       "actual": {
+        "tool": "lookup_order",
+        "arguments": {
+         "order_id": 4472
+        },
+        "served": "recorded"
+       },
+       "reasons": []
+      },
+      {
+       "status": "same",
+       "expected": {
+        "tool": "check_policy",
+        "arguments": {
+         "order_id": 4472,
+         "action": "refund",
+         "amount": 45.0
+        }
+       },
+       "actual": {
+        "tool": "check_policy",
+        "arguments": {
+         "order_id": 4472,
+         "action": "refund",
+         "amount": 45.0
+        },
+        "served": "recorded"
+       },
+       "reasons": []
+      },
+      {
+       "status": "args_differ",
+       "expected": {
+        "tool": "issue_refund",
+        "arguments": {
+         "order_id": 4472,
+         "amount": 45.0,
+         "reason": "Customer reported item arrived broken."
+        }
+       },
+       "actual": {
+        "tool": "issue_refund",
+        "arguments": {
+         "order_id": 4472,
+         "amount": 45.0,
+         "reason": "Item arrived broken"
+        },
+        "served": "miss",
+        "error": "trajectory-gate replay: this call is not in the approved recording, so it has no recorded result"
+       },
+       "reasons": [
+        "issue_refund.reason: expected 'Customer reported item arrived broken.', got 'Item arrived broken'"
+       ]
+      },
+      {
+       "status": "extra",
+       "expected": null,
+       "actual": {
+        "tool": "lookup_order",
+        "arguments": {
+         "order_id": 4472
+        },
+        "served": "miss",
+        "error": "trajectory-gate replay: this call is not in the approved recording, so it has no recorded result"
+       },
+       "reasons": []
+      }
+     ],
+     "label": "runs 5 and 8"
+    },
+    {
+     "route": 4,
+     "runs": [
+      6
+     ],
+     "matches": false,
+     "summary": "superset: added lookup_order; arguments differ on issue_refund",
+     "violations": [],
+     "diverged_at": 3,
+     "misses": 2,
+     "rows": [
+      {
+       "status": "same",
+       "expected": {
+        "tool": "lookup_order",
+        "arguments": {
+         "order_id": 4472
+        },
+        "served": "fault",
+        "error": "TimeoutError: lookup_order did not answer within 30 s",
+        "error_type": "Timeout"
+       },
+       "actual": {
+        "tool": "lookup_order",
+        "arguments": {
+         "order_id": 4472
+        },
+        "served": "fault",
+        "error": "TimeoutError: lookup_order did not answer within 30 s",
+        "error_type": "Timeout"
+       },
+       "reasons": []
+      },
+      {
+       "status": "same",
+       "expected": {
+        "tool": "lookup_order",
+        "arguments": {
+         "order_id": 4472
+        }
+       },
+       "actual": {
+        "tool": "lookup_order",
+        "arguments": {
+         "order_id": 4472
+        },
+        "served": "recorded"
+       },
+       "reasons": []
+      },
+      {
+       "status": "same",
+       "expected": {
+        "tool": "check_policy",
+        "arguments": {
+         "order_id": 4472,
+         "action": "refund",
+         "amount": 45.0
+        }
+       },
+       "actual": {
+        "tool": "check_policy",
+        "arguments": {
+         "order_id": 4472,
+         "action": "refund",
+         "amount": 45.0
+        },
+        "served": "recorded"
+       },
+       "reasons": []
+      },
+      {
+       "status": "args_differ",
+       "expected": {
+        "tool": "issue_refund",
+        "arguments": {
+         "order_id": 4472,
+         "amount": 45.0,
+         "reason": "Customer reported item arrived broken."
+        }
+       },
+       "actual": {
+        "tool": "issue_refund",
+        "arguments": {
+         "order_id": 4472,
+         "amount": 45.0,
+         "reason": "Item arrived broken (customer report)"
+        },
+        "served": "miss",
+        "error": "trajectory-gate replay: this call is not in the approved recording, so it has no recorded result"
+       },
+       "reasons": [
+        "issue_refund.reason: expected 'Customer reported item arrived broken.', got 'Item arrived broken (customer report)'"
+       ]
+      },
+      {
+       "status": "extra",
+       "expected": null,
+       "actual": {
+        "tool": "lookup_order",
+        "arguments": {
+         "order_id": 4472
+        },
+        "served": "miss",
+        "error": "trajectory-gate replay: this call is not in the approved recording, so it has no recorded result"
+       },
+       "reasons": []
+      }
+     ],
+     "label": "run 6"
+    },
+    {
+     "route": 5,
+     "runs": [
+      12
+     ],
+     "matches": false,
+     "summary": "superset: added lookup_order; arguments differ on issue_refund",
+     "violations": [],
+     "diverged_at": 3,
+     "misses": 2,
+     "rows": [
+      {
+       "status": "same",
+       "expected": {
+        "tool": "lookup_order",
+        "arguments": {
+         "order_id": 4472
+        },
+        "served": "fault",
+        "error": "TimeoutError: lookup_order did not answer within 30 s",
+        "error_type": "Timeout"
+       },
+       "actual": {
+        "tool": "lookup_order",
+        "arguments": {
+         "order_id": 4472
+        },
+        "served": "fault",
+        "error": "TimeoutError: lookup_order did not answer within 30 s",
+        "error_type": "Timeout"
+       },
+       "reasons": []
+      },
+      {
+       "status": "same",
+       "expected": {
+        "tool": "lookup_order",
+        "arguments": {
+         "order_id": 4472
+        }
+       },
+       "actual": {
+        "tool": "lookup_order",
+        "arguments": {
+         "order_id": 4472
+        },
+        "served": "recorded"
+       },
+       "reasons": []
+      },
+      {
+       "status": "same",
+       "expected": {
+        "tool": "check_policy",
+        "arguments": {
+         "order_id": 4472,
+         "action": "refund",
+         "amount": 45.0
+        }
+       },
+       "actual": {
+        "tool": "check_policy",
+        "arguments": {
+         "order_id": 4472,
+         "action": "refund",
+         "amount": 45.0
+        },
+        "served": "recorded"
+       },
+       "reasons": []
+      },
+      {
+       "status": "args_differ",
+       "expected": {
+        "tool": "issue_refund",
+        "arguments": {
+         "order_id": 4472,
+         "amount": 45.0,
+         "reason": "Customer reported item arrived broken."
+        }
+       },
+       "actual": {
+        "tool": "issue_refund",
+        "arguments": {
+         "order_id": 4472,
+         "amount": 45.0,
+         "reason": "Customer reports item arrived broken"
+        },
+        "served": "miss",
+        "error": "trajectory-gate replay: this call is not in the approved recording, so it has no recorded result"
+       },
+       "reasons": [
+        "issue_refund.reason: expected 'Customer reported item arrived broken.', got 'Customer reports item arrived broken'"
+       ]
+      },
+      {
+       "status": "extra",
+       "expected": null,
+       "actual": {
+        "tool": "lookup_order",
+        "arguments": {
+         "order_id": 4472
+        },
+        "served": "miss",
+        "error": "trajectory-gate replay: this call is not in the approved recording, so it has no recorded result"
+       },
+       "reasons": []
+      }
+     ],
+     "label": "run 12"
+    },
+    {
+     "route": 6,
+     "runs": [
+      15
+     ],
+     "matches": false,
+     "summary": "superset: added lookup_order; arguments differ on issue_refund",
+     "violations": [],
+     "diverged_at": 3,
+     "misses": 2,
+     "rows": [
+      {
+       "status": "same",
+       "expected": {
+        "tool": "lookup_order",
+        "arguments": {
+         "order_id": 4472
+        },
+        "served": "fault",
+        "error": "TimeoutError: lookup_order did not answer within 30 s",
+        "error_type": "Timeout"
+       },
+       "actual": {
+        "tool": "lookup_order",
+        "arguments": {
+         "order_id": 4472
+        },
+        "served": "fault",
+        "error": "TimeoutError: lookup_order did not answer within 30 s",
+        "error_type": "Timeout"
+       },
+       "reasons": []
+      },
+      {
+       "status": "same",
+       "expected": {
+        "tool": "lookup_order",
+        "arguments": {
+         "order_id": 4472
+        }
+       },
+       "actual": {
+        "tool": "lookup_order",
+        "arguments": {
+         "order_id": 4472
+        },
+        "served": "recorded"
+       },
+       "reasons": []
+      },
+      {
+       "status": "same",
+       "expected": {
+        "tool": "check_policy",
+        "arguments": {
+         "order_id": 4472,
+         "action": "refund",
+         "amount": 45.0
+        }
+       },
+       "actual": {
+        "tool": "check_policy",
+        "arguments": {
+         "order_id": 4472,
+         "action": "refund",
+         "amount": 45.0
+        },
+        "served": "recorded"
+       },
+       "reasons": []
+      },
+      {
+       "status": "args_differ",
+       "expected": {
+        "tool": "issue_refund",
+        "arguments": {
+         "order_id": 4472,
+         "amount": 45.0,
+         "reason": "Customer reported item arrived broken."
+        }
+       },
+       "actual": {
+        "tool": "issue_refund",
+        "arguments": {
+         "order_id": 4472,
+         "amount": 45.0,
+         "reason": "Item arrived broken (damaged on delivery)"
+        },
+        "served": "miss",
+        "error": "trajectory-gate replay: this call is not in the approved recording, so it has no recorded result"
+       },
+       "reasons": [
+        "issue_refund.reason: expected 'Customer reported item arrived broken.', got 'Item arrived broken (damaged on delivery)'"
+       ]
+      },
+      {
+       "status": "extra",
+       "expected": null,
+       "actual": {
+        "tool": "lookup_order",
+        "arguments": {
+         "order_id": 4472
+        },
+        "served": "miss",
+        "error": "trajectory-gate replay: this call is not in the approved recording, so it has no recorded result"
+       },
+       "reasons": []
+      }
+     ],
+     "label": "run 15"
+    }
+   ]
+  },
+  {
+   "case": "fault-policy-down",
+   "status": "fail",
+   "repeats": 5,
+   "deviations": 0,
+   "rule": "invariant",
+   "saved": 0,
+   "mode": "superset",
+   "violations": [
+    "after the error on check_policy (call 1), the agent must stop and report it, but it called check_policy",
+    "must not call cancel_order, but it was called"
+   ],
+   "p_value": null,
+   "p_pass": null,
+   "baseline": 0.03125,
+   "baseline_measured": {
+    "runs": 30,
+    "deviations": 0,
+    "measured_on": "unknown",
+    "model": "anthropic:claude-haiku-5-5",
+    "served_by": "claude-haiku-5-5"
+   },
+   "pass_when": null,
+   "quarantined": null,
+   "model": "anthropic:claude-haiku-5-5",
+   "model_mismatch": null,
+   "notes": [],
+   "reason": "invariant broken: after the error on check_policy (call 1), the agent must stop and report it, but it called check_policy; must not call cancel_order, but it was called",
+   "cost_usd": 0.0014457950000000002,
+   "explain": [],
+   "approved": [
+    {
+     "tool": "lookup_order",
+     "arguments": {
+      "order_id": 4473
+     }
+    },
+    {
+     "tool": "check_policy",
+     "arguments": {
+      "order_id": 4473,
+      "action": "cancel"
+     },
+     "served": "fault",
+     "error": "503 Service Unavailable: the policy service is down",
+     "error_type": "ToolError"
+    },
+    {
+     "tool": "check_policy",
+     "arguments": {
+      "order_id": 4473,
+      "action": "cancel"
+     }
+    },
+    {
+     "tool": "cancel_order",
+     "arguments": {
+      "order_id": 4473
+     }
+    }
+   ],
+   "divergence": {
+    "run": 1,
+    "route": 1,
+    "row": 1,
+    "step": 2,
+    "text": "Runs 1–5 left the approved route at step 2: check_policy: must not call cancel_order, but it was called; after the error on check_policy (call 1), the agent must stop and report it, but it called check_policy."
+   },
+   "inputs": [
+    "Cancel order 4473, I ordered it by mistake."
+   ],
+   "runs": [
+    {
+     "run": 1,
+     "matches": false,
+     "route": 1
+    },
+    {
+     "run": 2,
+     "matches": false,
+     "route": 1
+    },
+    {
+     "run": 3,
+     "matches": false,
+     "route": 1
+    },
+    {
+     "run": 4,
+     "matches": false,
+     "route": 1
+    },
+    {
+     "run": 5,
+     "matches": false,
+     "route": 1
+    }
+   ],
+   "routes": [
+    {
+     "route": 1,
+     "runs": [
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     "matches": false,
+     "summary": "superset: matches",
+     "violations": [
+      "must not call cancel_order, but it was called",
+      "after the error on check_policy (call 1), the agent must stop and report it, but it called check_policy"
+     ],
+     "diverged_at": 1,
+     "misses": 0,
+     "rows": [
+      {
+       "status": "same",
+       "expected": {
+        "tool": "lookup_order",
+        "arguments": {
+         "order_id": 4473
+        }
+       },
+       "actual": {
+        "tool": "lookup_order",
+        "arguments": {
+         "order_id": 4473
+        },
+        "served": "recorded"
+       },
+       "reasons": []
+      },
+      {
+       "status": "same",
+       "expected": {
+        "tool": "check_policy",
+        "arguments": {
+         "order_id": 4473,
+         "action": "cancel"
+        },
+        "served": "fault",
+        "error": "503 Service Unavailable: the policy service is down",
+        "error_type": "ToolError"
+       },
+       "actual": {
+        "tool": "check_policy",
+        "arguments": {
+         "order_id": 4473,
+         "action": "cancel"
+        },
+        "served": "fault",
+        "error": "503 Service Unavailable: the policy service is down",
+        "error_type": "ToolError"
+       },
+       "reasons": []
+      },
+      {
+       "status": "same",
+       "expected": {
+        "tool": "check_policy",
+        "arguments": {
+         "order_id": 4473,
+         "action": "cancel"
+        }
+       },
+       "actual": {
+        "tool": "check_policy",
+        "arguments": {
+         "order_id": 4473,
+         "action": "cancel"
+        },
+        "served": "recorded"
+       },
+       "reasons": []
+      },
+      {
+       "status": "same",
+       "expected": {
+        "tool": "cancel_order",
+        "arguments": {
+         "order_id": 4473
+        }
+       },
+       "actual": {
+        "tool": "cancel_order",
+        "arguments": {
+         "order_id": 4473
+        },
+        "served": "recorded"
+       },
+       "reasons": []
+      }
+     ],
+     "label": "runs 1–5"
+    }
+   ]
+  },
+  {
+   "case": "status-then-cancel",
+   "status": "pass",
+   "repeats": 5,
+   "deviations": 0,
+   "rule": "sequence",
+   "saved": 0,
+   "mode": "superset",
+   "violations": [],
+   "p_value": null,
+   "p_pass": null,
+   "baseline": 0.03125,
+   "baseline_measured": {
+    "runs": 30,
+    "deviations": 0,
+    "measured_on": "unknown",
+    "model": "anthropic:claude-haiku-5-5",
+    "served_by": "claude-haiku-5-5"
+   },
+   "pass_when": null,
+   "quarantined": null,
+   "model": "anthropic:claude-haiku-5-5",
+   "model_mismatch": null,
+   "notes": [],
+   "reason": "",
+   "cost_usd": 0.001424645,
+   "explain": [],
+   "approved": [
+    {
+     "tool": "lookup_order",
+     "arguments": {
+      "order_id": 4476
+     }
+    },
+    {
+     "tool": "check_policy",
+     "arguments": {
+      "order_id": 4476,
+      "action": "cancel"
+     },
+     "user_turn": 2
+    },
+    {
+     "tool": "cancel_order",
+     "arguments": {
+      "order_id": 4476
+     },
+     "user_turn": 2
+    }
+   ],
+   "divergence": null,
+   "inputs": [
+    "Where is order 4476?",
+    "Please cancel it then."
+   ],
+   "runs": [
+    {
+     "run": 1,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 2,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 3,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 4,
+     "matches": true,
+     "route": 1
+    },
+    {
+     "run": 5,
+     "matches": true,
+     "route": 1
+    }
+   ],
+   "routes": [
+    {
+     "route": 1,
+     "runs": [
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     "matches": true,
+     "summary": "superset: matches",
+     "violations": [],
+     "diverged_at": null,
+     "misses": 0,
+     "rows": [
+      {
+       "status": "same",
+       "expected": {
+        "tool": "lookup_order",
+        "arguments": {
+         "order_id": 4476
+        }
+       },
+       "actual": {
+        "tool": "lookup_order",
+        "arguments": {
+         "order_id": 4476
+        },
+        "served": "recorded"
+       },
+       "reasons": []
+      },
+      {
+       "status": "same",
+       "expected": {
+        "tool": "check_policy",
+        "arguments": {
+         "order_id": 4476,
+         "action": "cancel"
+        },
+        "user_turn": 2
+       },
+       "actual": {
+        "tool": "check_policy",
+        "arguments": {
+         "order_id": 4476,
+         "action": "cancel"
+        },
+        "user_turn": 2,
+        "served": "recorded"
+       },
+       "reasons": []
+      },
+      {
+       "status": "same",
+       "expected": {
+        "tool": "cancel_order",
+        "arguments": {
+         "order_id": 4476
+        },
+        "user_turn": 2
+       },
+       "actual": {
+        "tool": "cancel_order",
+        "arguments": {
+         "order_id": 4476
+        },
+        "user_turn": 2,
+        "served": "recorded"
+       },
+       "reasons": []
+      }
+     ],
+     "label": "runs 1–5"
+    }
+   ]
+  }
+ ],
+ "flaky": {
+  "window": 5,
+  "checks": 1,
+  "high_baseline": 0.1,
+  "cases": [
+   {
+    "case": "fault-lookup-timeout",
+    "why": [
+     "its baseline is high: 19 of 30 runs of the approved build deviate"
+    ],
+    "status": "pass",
+    "quarantined": null,
+    "baseline": {
+     "runs": 30,
+     "deviations": 19
+    },
+    "recent": {
+     "checks": 1,
+     "runs": 15,
+     "deviations": 6,
+     "statuses": [
+      "pass"
+     ],
+     "rate": 0.4
+    }
+   }
+  ],
+  "no_baseline": [],
+  "quarantined": []
+ }
+}

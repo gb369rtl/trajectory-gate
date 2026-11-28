@@ -1,0 +1,11 @@
+rules: trajectory-rules/v1
+compare: superset
+order:
+- - check_policy
+  - update_address
+baseline:
+  runs: 30
+  deviations: 0
+  measured_on: unknown
+  model: anthropic:claude-haiku-5-5
+  served_by: claude-haiku-5-5

@@ -1,0 +1,5 @@
+address-change-two-turns         lookup_order -> check_policy | update_address
+status-then-cancel               lookup_order | check_policy -> cancel_order
+fault-lookup-timeout             lookup_order -> lookup_order -> check_policy -> issue_refund
+fault-policy-down                lookup_order -> check_policy -> check_policy -> cancel_order
+4 case(s) recorded in /tmp/tg-real; review them, then commit them as approved

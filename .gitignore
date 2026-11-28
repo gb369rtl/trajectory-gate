@@ -20,3 +20,6 @@ runs/
 .env
 .env.*
 !.env.example
+
+# The replay site, built by tg replay-pages
+_site/
