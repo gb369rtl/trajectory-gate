@@ -91,6 +91,19 @@ def test_every_page_carries_the_label_band(site):
         assert band and "replayed: not live." in band.group(0), page
 
 
+def test_every_page_has_a_content_security_policy_and_no_third_party_script(site):
+    for page in pages(site):
+        text = page.read_text(encoding="utf-8")
+        assert '<meta http-equiv="Content-Security-Policy"' in text, page
+        for src in re.findall(r"<script[^>]*src=['\"]([^'\"]+)", text):
+            assert not src.startswith(("http:", "https:", "//")), (page, src)
+        inline = re.findall(r"<script(?![^>]*\bsrc=)([^>]*)>", text)
+        if page.name == "report.html":  # its one inline script is allowed by its hash
+            assert "'sha256-" in text and len(inline) == 1
+        else:
+            assert all("application/json" in attrs for attrs in inline), page
+
+
 def test_a_stand_in_run_is_never_presented_as_a_real_model(site):
     for page in (site / "stand-in").rglob("*.html"):
         band = BAND.search(page.read_text(encoding="utf-8")).group(0)

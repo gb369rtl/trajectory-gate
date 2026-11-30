@@ -17,6 +17,7 @@ as a CI artifact.
 from __future__ import annotations
 
 import base64
+import hashlib
 import html
 import json
 import re
@@ -89,6 +90,28 @@ def _inline_css() -> str:
         data = base64.b64encode(resources.files("trajectory_gate").joinpath(f"static/fonts/{name}").read_bytes()).decode()
         css = css.replace(f"url(fonts/{name})", f"url(data:font/woff2;base64,{data})")
     return css
+
+
+# The Content-Security-Policy of every page: scripts, styles and fonts from the site itself, nothing inline,
+# nothing fetched from anywhere else. A <meta> element cannot carry frame-ancestors, so a server adds it.
+PAGE_CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; "
+            "connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'")
+FRAME_CSP = "frame-ancestors 'none'"
+
+
+def csp_meta(policy: str = PAGE_CSP) -> str:
+    return f'<meta http-equiv="Content-Security-Policy" content="{policy}">'
+
+
+def _sha256(text: str) -> str:
+    return "'sha256-" + base64.b64encode(hashlib.sha256(text.encode("utf-8")).digest()).decode() + "'"
+
+
+@cache
+def report_csp() -> str:
+    """The one-file report keeps its style and script inline, so it opens offline: allowed by their hashes, nothing else."""
+    return (f"default-src 'none'; style-src {_sha256(_inline_css())}; script-src {_sha256(LINK_SCRIPT)}; "
+            "img-src data:; font-src data:; base-uri 'none'; form-action 'none'")
 
 
 # ---- the diagram ----------------------------------------------------------
@@ -387,10 +410,11 @@ def model_text(record: dict[str, Any]) -> str:
     return f"model {model['provider']}:{model['model']}"
 
 
-def render(record: Any, *, title: str = "Trajectory check", band: str = "") -> str:
+def render(record: Any, *, title: str = "Trajectory check", band: str = "", csp: bool = False) -> str:
     """The self-contained HTML report for one check (a record, or a SuiteResult).
 
-    `band` is HTML put above everything else; the replay pages use it to say the report is a recording."""
+    `band` is HTML put above everything else; the replay pages use it to say the report is a recording.
+    `csp` adds the report's Content-Security-Policy as a <meta> element, for a site that cannot send headers."""
     if not isinstance(record, dict):
         from .report import check_record
 
@@ -420,7 +444,8 @@ def render(record: Any, *, title: str = "Trajectory check", band: str = "") -> s
                     replays_text(record), f"alpha {record['alpha']}")
     return (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
-        f"<title>{esc(title)}: {esc(verdict_line(record))}</title>"
+        + (csp_meta(report_csp()) if csp else "")
+        + f"<title>{esc(title)}: {esc(verdict_line(record))}</title>"
         f"<style>{_inline_css()}</style></head><body>{band}<main class='grid'>"
         f"<header class='head'><h1>{esc(title)} {esc(verdict_line(record))}</h1><p class='sub'>{sub}</p>{legend(record['cases'])}</header>"
         f"<section class='timetable' aria-label='Cases'><table><thead><tr><th>Case</th><th class='num'>Runs matching</th><th>Result</th></tr></thead><tbody>{rows}</tbody></table></section>"

@@ -38,7 +38,7 @@ from .rules import Rules
 from .scaffold import ACTION_REF
 from .server import Config, read_cases
 from .study.mutations import ALL
-from .viewer import esc, meta_line, render, route_svg
+from .viewer import csp_meta, esc, meta_line, render, route_svg
 
 REPO = "https://github.com/gb369rtl/trajectory-gate"
 QUICK_START = f"{REPO}#quick-start"
@@ -221,7 +221,7 @@ def build_check(out: Path, s: CheckSet) -> dict[str, Any]:
     def view(depth: int) -> pages.View:
         root = "../" * (depth + 1)
         replay = pages.Replay(band=run_band(when, record["model"], root), run_note=RUN_NOTE, footer=_footer(s),
-                              notes={k: v.replace("{root}", root) for k, v in notes.items()})
+                              notes={k: v.replace("{root}", root) for k, v in notes.items()}, csp=True)
         return pages.View(cfg=cfg, cases=cases, record=record, record_error=None, run=idle, href=set_href(depth), replay=replay)
 
     folder = out / s.folder
@@ -231,7 +231,7 @@ def build_check(out: Path, s: CheckSet) -> dict[str, Any]:
     v = view(1)
     for c in cases:
         _write(folder / "cases" / f"{c.name}.html", pages.case_page(v, c.name, c, v.result(c.name), Rules.for_recording(c.path), None))
-    _write(folder / "report.html", render(record, band=run_band(when, record["model"], "../")))
+    _write(folder / "report.html", render(record, band=run_band(when, record["model"], "../"), csp=True))
     return record
 
 
@@ -497,6 +497,7 @@ def site_frame(title: str, body: str, *, root: str, active: str, band_html: str,
     return (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
         "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+        f"{csp_meta()}"
         f"<title>{esc(title)} · Trajectory Gate</title>"
         "<meta name='description' content='Trajectory Gate: recorded runs of a regression gate for agents in CI, replayed.'>"
         f"<link rel='preload' href='{root}static/fonts/overpass.woff2' as='font' type='font/woff2' crossorigin>"

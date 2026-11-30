@@ -19,6 +19,7 @@ from .viewer import (
     STATE_WORD,
     args_text,
     code_html,
+    csp_meta,
     diff_lines,
     esc,
     flaky_table,
@@ -57,6 +58,7 @@ class Replay:
     run_note: str  # replaces the Run check panel's state line (HTML)
     footer: str    # the footer's contents (HTML)
     notes: dict[str, str] = field(default_factory=dict)  # what a page shows, said under its heading: "/", "/flaky", "/cases/<case>"
+    csp: bool = False  # carry the Content-Security-Policy as a <meta> element (a static site cannot send headers)
 
 
 def _replay_note(v: View, page: str) -> str:
@@ -123,7 +125,8 @@ def frame(v: View, title: str, body: str, *, active: str, kind: str = "") -> str
     return (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
         "<meta name='viewport' content='width=device-width,initial-scale=1'>"
-        f"<title>{esc(title)} · Trajectory Gate</title>"
+        + (csp_meta() if replay and replay.csp else "")
+        + f"<title>{esc(title)} · Trajectory Gate</title>"
         f"<link rel='preload' href='{esc(v.href('/static/fonts/overpass.woff2'))}' as='font' type='font/woff2' crossorigin>"
         f"<link rel='stylesheet' href='{esc(v.href('/static/theme.css'))}'><link rel='stylesheet' href='{esc(v.href('/static/app.css'))}'>"
         f"{FAVICON}"
