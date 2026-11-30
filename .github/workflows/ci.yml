@@ -18,6 +18,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # the tags too: tests check the CI page against action.yml and the code at v1
       - uses: astral-sh/setup-uv@v10.4.0
       - name: Install (Python from .python-version)
         run: uv sync --frozen

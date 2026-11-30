@@ -85,10 +85,41 @@ def test_no_page_uses_an_absolute_path_or_a_local_one(site):
         assert "fonts.googleapis" not in text and "fonts.gstatic" not in text, page
 
 
-def test_every_page_carries_the_label_band(site):
-    for page in pages(site):
+# The live pages (LIVE_BRIEF.md section 4): the front door and the CI page. Every other page is a replay.
+LIVE = ("index.html", "ci/index.html")
+
+
+def replay_pages(site: Path) -> list[Path]:
+    return [p for p in pages(site) if p.relative_to(site).as_posix() not in LIVE]
+
+
+def test_every_replay_page_carries_the_label_band(site):
+    assert len(replay_pages(site)) == len(pages(site)) - 2
+    for page in replay_pages(site):
         band = BAND.search(page.read_text(encoding="utf-8"))
         assert band and "replayed: not live." in band.group(0), page
+
+
+def test_live_pages_are_labelled_live_and_never_carry_the_replay_band(site):
+    ci = (site / "ci" / "index.html").read_text(encoding="utf-8")
+    assert not BAND.search(ci) and "replayed: not live" not in ci
+    assert "<div class='live-band' role='note'>" in ci and "<b>Live</b>: this page writes a workflow for the released Action" in ci
+    front = (site / "index.html").read_text(encoding="utf-8")
+    assert not BAND.search(front) and "live-band" not in front  # a mix of live and recorded: each section says which
+    assert "<span class='live-tag'>live</span>The Action is released" in front
+
+
+def test_every_page_has_a_content_security_policy_and_no_third_party_script(site):
+    for page in pages(site):
+        text = page.read_text(encoding="utf-8")
+        assert '<meta http-equiv="Content-Security-Policy"' in text, page
+        for src in re.findall(r"<script[^>]*src=['\"]([^'\"]+)", text):
+            assert not src.startswith(("http:", "https:", "//")), (page, src)
+        inline = re.findall(r"<script(?![^>]*\bsrc=)([^>]*)>", text)
+        if page.name == "report.html":  # its one inline script is allowed by its hash
+            assert "'sha256-" in text and len(inline) == 1
+        else:
+            assert all("application/json" in attrs for attrs in inline), page
 
 
 def test_a_stand_in_run_is_never_presented_as_a_real_model(site):
@@ -99,6 +130,37 @@ def test_a_stand_in_run_is_never_presented_as_a_real_model(site):
         for page in (site / folder).rglob("*.html"):
             band = BAND.search(page.read_text(encoding="utf-8")).group(0)
             assert "Claude Haiku 5.5" in band and "anthropic:claude-haiku-5-5" in band and "stand-in" not in band, page
+
+
+def test_the_front_door_puts_try_it_live_first_in_both_states(tmp_path):
+    """LIVE_BRIEF.md section 4: while replay/live.json has no url the hosted button says it is being deployed and points
+    to Run it yourself; once it has one, the button is Try it live. The Action is live in both states."""
+    assert json.loads((ROOT / "replay" / "live.json").read_text(encoding="utf-8")) == {"url": ""}
+    for url, words, href in (("", "Live version: being deployed", "#run-it-yourself"),
+                             ("https://trajectory-gate.example.org/", "Try it live", "https://trajectory-gate.example.org/")):
+        out = tmp_path / ("live" if url else "waiting")
+        build(ROOT, out, url=url)
+        text = (out / "index.html").read_text(encoding="utf-8")
+        assert f"href='{href}'>{words}</a>" in text
+        assert "<a class='btn' href='ci/index.html'>Add it to your CI</a>" in text
+        order = [text.index(x) for x in ("id='try-h'>Try it live", "class='btn' href='ci/index.html'>Add it to your CI</a>", words + "</a>",
+                                         "id='recorded-h'>See a recorded run", "id='own-h'>Run it yourself")]
+        assert order == sorted(order)
+        assert "id='run-it-yourself'" in text
+        ci = (out / "ci" / "index.html").read_text(encoding="utf-8")
+        assert (f"<a href='{url}'>the hosted try-it</a>" in ci) if url else ("the hosted try-it (being deployed)" in ci)
+
+
+def test_live_json_must_hold_an_https_address(tmp_path):
+    from trajectory_gate.replay_pages import NoRecords, live_url
+
+    (tmp_path / "replay").mkdir()
+    assert live_url(tmp_path) == ""
+    (tmp_path / "replay" / "live.json").write_text('{"url": "http://example.org/"}', encoding="utf-8")
+    with pytest.raises(NoRecords):
+        live_url(tmp_path)
+    (tmp_path / "replay" / "live.json").write_text('{"url": " https://x.example.org/ "}', encoding="utf-8")
+    assert live_url(tmp_path) == "https://x.example.org/"
 
 
 def test_the_landing_page_lists_real_model_runs_first_and_the_released_action(site):
