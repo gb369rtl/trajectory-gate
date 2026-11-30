@@ -94,6 +94,8 @@ td.when{white-space:nowrap;color:var(--ink-2)}
 
 @media (max-width:900px){
   .bar-in{padding:12px 16px}
+  .bar nav{flex-wrap:wrap;gap:4px 18px}
+  .bar nav a{white-space:nowrap}
   .model{margin-left:0;flex-basis:100%}
   .notice{padding:10px 16px 12px}
   .foot{padding:16px}

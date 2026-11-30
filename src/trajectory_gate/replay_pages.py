@@ -1,13 +1,21 @@
-"""`tg replay-pages`: the static site of recorded runs, for GitHub Pages.
+"""`tg replay-pages`: the Pages site, the project's front door, with its recorded runs.
 
     tg replay-pages --out _site
 
-Every page is drawn by the code that draws the product, from records committed
-in this repository: the pages of `tg serve` (pages.py) and the one-file report
-(viewer.py), with each link made relative because the site is served under
-/trajectory-gate/, plus a landing page and the study. Nothing on it is live: a
-band on every page says which run it shows, its date and its model, and the Run
-check button is shown disabled with a pointer to the Quick start.
+The front door (index.html) puts what is live first: the "Add it to your CI"
+page (ci/index.html, ci_page.py), which writes the workflow for the released
+Action in the browser, and the hosted try-it, whose address comes from
+replay/live.json (empty until it is deployed, when the button says so and points
+to Run it yourself). Those two pages are labelled live and never carry the
+replay band.
+
+Every other page is a recorded run, drawn by the code that draws the product,
+from records committed in this repository: the pages of `tg serve` (pages.py)
+and the one-file report (viewer.py), with each link made relative because the
+site is served under /trajectory-gate/, plus the study. Nothing on them is live:
+a band on every one says which run it shows, its date and its model, and the Run
+check button is shown disabled with a pointer to the Quick start. Every page
+carries a Content-Security-Policy and loads no third-party script.
 
 What it replays, real-model runs first:
 - the study with Claude Haiku 5.5 (2026-11-27), from results/study-haiku-2026-11-27/:
@@ -31,7 +39,7 @@ from importlib import resources
 from pathlib import Path
 from typing import Any
 
-from . import __version__, pages
+from . import __version__, ci_page, pages
 from .recording import Recording
 from .report import _call, load_check
 from .rules import Rules
@@ -47,6 +55,8 @@ STUDY = "results/study-haiku-2026-11-27"
 STUDY_DATE = "2026-11-27"
 STUDY_MODEL = {"provider": "anthropic", "model": "claude-haiku-5-5", "stand_in": False}
 HAIKU = "replay/data/haiku-cases"
+# Where the hosted try-it (tg serve in public mode) is deployed: {"url": ""} until it is.
+LIVE_JSON = "replay/live.json"
 RUN_NOTE = (f"In the replay this is not live; <a href='{QUICK_START}'>run it yourself</a>. The Quick start serves this page "
             "with a working Run check; with no key it runs on the rule-based stand-in.")
 # The study's three examples: the one caught change that failed a case it had broken, a missed change, a false alarm.
@@ -79,7 +89,7 @@ def model_words(model: dict[str, Any]) -> str:
 
 def band(text: str, root: str, *, home: bool = True) -> str:
     """The label on every page: which run, when, with which model, and that it is replayed, not live."""
-    back = f"<a href='{root}index.html'>All replays</a>" if home else ""
+    back = f"<a href='{root}index.html#recorded'>All replays</a>" if home else ""
     return (f"<div class='replay-band' role='note'><p><span>{text}</span>{back}"
             f"<a href='{QUICK_START}'>Run it yourself</a></p></div>")
 
@@ -368,7 +378,7 @@ def study_page(out: Path) -> str:
                     "each case calibrated with 30 runs", f"{harmful} harmful and {harmless} harmless changes", f"{runs} A/A runs")
     examples = "".join(_example(kind, m, c, rows, recordings, rules) for kind, m, c in EXAMPLES)
     body = (
-        "<section class='head'><p class='crumb'><a href='../index.html'>Replays</a> <span aria-hidden='true'>/</span> the study</p>"
+        "<section class='head'><p class='crumb'><a href='../index.html'>Home</a> <span aria-hidden='true'>/</span> the study</p>"
         f"<h1>The study with Claude Haiku 5.5</h1><p class='sub'>{sub}</p></section>"
         "<section class='intro'>"
         "<p>Each change edits the sample agent's prompt or tool descriptions. The outcome oracle runs the changed agent with live "
@@ -408,7 +418,45 @@ def _caught_note(rows: list[dict[str, Any]]) -> str:
     caught, on_broken = _caught_on_broken(rows)
     return f"only {on_broken} of the {caught} on a case the change broke"
 
-def landing(records: dict[str, dict[str, Any]]) -> str:
+def live_url(root: Path) -> str:
+    """The hosted try-it's address from replay/live.json, or "" while it is not deployed."""
+    path = root / LIVE_JSON
+    if not path.exists():
+        return ""
+    url = str(json.loads(path.read_text(encoding="utf-8")).get("url") or "").strip()
+    if url and not url.startswith("https://"):
+        raise NoRecords(f"{LIVE_JSON} must hold an https:// address or an empty url, not {url!r}")
+    return url
+
+
+def _try_live(url: str) -> str:
+    """The front door's first section: the Action (live today) and the hosted try-it (live once deployed)."""
+    uses = (f"- uses: {ACTION_REF}\n  env:\n    ANTHROPIC_API_KEY: ${{{{ secrets.ANTHROPIC_API_KEY }}}}\n  with:\n"
+            "    cases: cases\n    rules: trajectory-rules.yaml\n    agent: my_agent.gate\n    model: anthropic:claude-haiku-5-5")
+    if url:
+        hosted = (f"<a class='btn' href='{esc(url)}'>Try it live</a>",
+                  ("Browse the sample cases, their recordings and the bundled reports, then run a check of the sample support "
+                   "desk or of a drifted build: on the rule-based stand-in with no key, or on Claude Haiku 5.5 with your own "
+                   "Anthropic key, with the cost shown before and as it runs."))
+    else:
+        hosted = ("<a class='btn quiet' href='#run-it-yourself'>Live version: being deployed</a>",
+                  ("<code>tg serve</code> on a small server: browse the sample cases and reports, and run a check of the sample "
+                   "support desk or of a drifted build, on the rule-based stand-in with no key or on Claude Haiku 5.5 with your "
+                   "own key. Until it is up, the same app runs on your machine with one command: "
+                   "<a href='#run-it-yourself'>run it yourself</a>."))
+    return (
+        "<section class='try' id='try' aria-labelledby='try-h'><h2 id='try-h'>Try it live</h2><ol class='live-list'>"
+        "<li><div class='go'><a class='btn' href='ci/index.html'>Add it to your CI</a></div><div>"
+        "<p><span class='live-tag'>live</span>The Action is released as <span class='mono'>v1</span> and runs in your "
+        "repository, on your own key. Answer four questions (cases folder, agent, runs per case, model) and copy the "
+        "workflow, with the steps and what a check costs.</p>"
+        f"<pre class='code'>{esc(uses)}</pre></div></li>"
+        f"<li><div class='go'>{hosted[0]}</div><div><p><span class='live-tag{'' if url else ' off'}'>"
+        f"{'live' if url else 'soon'}</span>{hosted[1]}</p></div></li>"
+        "</ol></section>")
+
+
+def landing(records: dict[str, dict[str, Any]], url: str = "") -> str:
     summary = json.loads((Path(STUDY) / "summary.json").read_text(encoding="utf-8"))
     study_rows = [json.loads(line) for line in (Path(STUDY) / "rows.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
     caught_note = _caught_note(study_rows)
@@ -446,8 +494,6 @@ def landing(records: dict[str, dict[str, Any]]) -> str:
              "The sample agent with &ldquo;check the policy before acting&rdquo; deleted. Each failing case opens at the skipped "
              "check_policy step."),
     ])
-    uses = (f"- uses: {ACTION_REF}\n  env:\n    ANTHROPIC_API_KEY: ${{{{ secrets.ANTHROPIC_API_KEY }}}}\n  with:\n"
-            "    cases: cases\n    rules: trajectory-rules.yaml\n    agent: my_agent.gate\n    model: anthropic:claude-opus-5-5")
     body = (
         "<section class='head'><h1>Trajectory Gate</h1>"
         "<p class='lede'>A regression gate for agents in CI. Record a run of your agent once with its real tools and approve it "
@@ -458,8 +504,8 @@ def landing(records: dict[str, dict[str, Any]]) -> str:
         "answer. Those miss a skipped or forbidden tool call, flap on unchanged code until people ignore them, and say nothing "
         f"when the provider changes the model with no pull request. <a href='{REPO}#the-problem'>The problem, with the evidence</a>.</p>"
         "</section>"
-        f"<section class='replays'><h2>Recorded runs, replayed</h2><ol>{replays}</ol></section>"
-        "<aside class='measured' aria-label='Measured'><h2>Measured</h2>"
+        + _try_live(url)
+        + "<aside class='measured' aria-label='Measured'><h2>Measured</h2>"
         "<div class='figures'>"
         f"<p><span class='big'>{cr['caught']} of {cr['of']}</span>harmful changes caught<span class='ci'>95% interval {_pct(cr['ci95'])}; "
         f"{caught_note}</span></p>"
@@ -468,38 +514,48 @@ def landing(records: dict[str, dict[str, Any]]) -> str:
         "</div>"
         f"<p class='sub'>{meta_line(STUDY_DATE, 'Claude Haiku 5.5', 'a smaller study than designed')}</p>"
         f"<p><a href='{REPO}/blob/main/RESULTS.md'>RESULTS.md</a> has every number with its date, model and machine.</p></aside>"
-        "<section class='use'><h2>Use it in your CI</h2>"
-        "<p>This repository is a GitHub Action. In a workflow of your repository:</p>"
-        f"<pre class='code'>{esc(uses)}</pre>"
-        f"<p><span class='mono'>@v1</span> follows the 1.x releases; pin <span class='mono'>@v1.0.0</span> or a commit for an exact "
-        "version. Or let <code>tg init</code> write the workflow, a rules file and an example case that passes at once:</p>"
-        f"<pre class='code'>uvx --from git+{REPO} tg init</pre>"
-        f"<p><a href='{REPO}#use-it-in-ci'>Inputs, outputs and the full workflow</a>.</p></section>"
-        "<section class='own'><h2>Run it yourself</h2>"
+        "<section class='replays' id='recorded' aria-labelledby='recorded-h'><h2 id='recorded-h'>See a recorded run</h2>"
+        "<p class='after-h'>Real checks, recorded and replayed as the pages of <code>tg serve</code>; each page says when it ran "
+        f"and on which model. Nothing on them is live.</p><ol>{replays}</ol></section>"
+        "<section class='own' id='run-it-yourself' aria-labelledby='own-h'><h2 id='own-h'>Run it yourself</h2>"
         f"<pre class='code'>git clone {REPO}\ncd trajectory-gate\ndocker compose up --build</pre>"
         "<p>Then open <span class='mono'>http://127.0.0.1:8070/</span>: the viewer over the bundled recordings, with Run check "
         "working on the rule-based stand-in and no key needed. With a provider key set, the sample agent replays on a real model. "
         f"<a href='{QUICK_START}'>Quick start</a>.</p></section>")
-    text = ("<b>Recorded runs</b>, 2026-11-27 and 2026-11-28, Claude Haiku 5.5 "
-            "(<span class='mono'>anthropic:claude-haiku-5-5</span>) and a rule-based stand-in, replayed: not live.")
-    return site_frame("Recorded runs, replayed", body, root="", active="home", kind="landing", band_html=band(text, "", home=False))
+    return site_frame("A regression gate for agents in CI", body, root="", active="home", kind="landing")
+
+
+def ci(root: Path, url: str) -> str:
+    body = ci_page.page(root, live_url=url, cost_href=f"{REPO}/blob/main/{ci_page.COST_RECORD}")
+    text = (f"<b>Live</b>: this page writes a workflow for the released Action, <span class='mono'>{esc(ACTION_REF)}</span>. "
+            "It works in your browser and sends nothing anywhere; nothing on it is a recording.")
+    return site_frame("Add it to your CI", body, root="../", active="ci", kind="ci", band_html=live_band(text, "../"),
+                      scripts=("static/ci.js",))
 
 
 # ---- the frame for the site's own pages -----------------------------------
 
-def site_frame(title: str, body: str, *, root: str, active: str, band_html: str, kind: str = "") -> str:
-    """The frame of the serve pages (bar, grid, footer) for the landing page and the study."""
+def live_band(text: str, root: str) -> str:
+    """The label on a live page: a proceed aspect, never the replay band."""
+    return (f"<div class='live-band' role='note'><p><span><span class='aspect' aria-hidden='true'></span>{text}</span>"
+            f"<a href='{root}index.html#recorded'>Recorded runs</a></p></div>")
+
+
+def site_frame(title: str, body: str, *, root: str, active: str, band_html: str = "", kind: str = "",
+               scripts: tuple[str, ...] = ()) -> str:
+    """The frame of the serve pages (bar, grid, footer) for the front door, the CI page and the study."""
     nav = "".join(
         f"<a href='{href}'{' aria-current=\"page\"' if active == key else ''}>{label}</a>"
-        for key, href, label in (("home", f"{root}index.html", "Replays"), ("study", f"{root}study/index.html", "The study"),
-                                 ("repo", REPO, "Repository"))
+        for key, href, label in (("home", f"{root}index.html", "Home"), ("ci", f"{root}ci/index.html", "Add it to your CI"),
+                                 ("study", f"{root}study/index.html", "The study"), ("repo", REPO, "Repository"))
     )
+    extra = "".join(f"<script src='{root}{src}' defer></script>" for src in scripts)
     return (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
         "<meta name='viewport' content='width=device-width,initial-scale=1'>"
         f"{csp_meta()}"
         f"<title>{esc(title)} · Trajectory Gate</title>"
-        "<meta name='description' content='Trajectory Gate: recorded runs of a regression gate for agents in CI, replayed.'>"
+        "<meta name='description' content='Trajectory Gate: a regression gate for agents in CI. Add it to your CI, or see recorded runs replayed.'>"
         f"<link rel='preload' href='{root}static/fonts/overpass.woff2' as='font' type='font/woff2' crossorigin>"
         f"<link rel='stylesheet' href='{root}static/theme.css'><link rel='stylesheet' href='{root}static/app.css'>"
         f"<link rel='stylesheet' href='{root}static/replay.css'>{pages.FAVICON}"
@@ -510,7 +566,7 @@ def site_frame(title: str, body: str, *, root: str, active: str, band_html: str,
         f"<footer class='foot'><span>trajectory-gate {__version__}</span><a href='{REPO}'>repository</a>"
         f"<a href='{REPO}/blob/main/RESULTS.md'>RESULTS.md</a>"
         f"<span>Overpass and Overpass Mono fonts: <a href='{root}static/fonts/OFL.txt'>SIL Open Font License</a></span></footer>"
-        f"<script src='{root}static/app.js' defer></script></body></html>"
+        f"<script src='{root}static/app.js' defer></script>{extra}</body></html>"
     )
 
 
@@ -521,8 +577,10 @@ def _write(path: Path, text: str) -> None:
     path.write_text(text, encoding="utf-8", newline="\n")
 
 
-def build(root: Path, out: Path) -> list[Path]:
-    """Write the site into `out` from the records under `root` (the repository); returns the pages written."""
+def build(root: Path, out: Path, *, url: str | None = None) -> list[Path]:
+    """Write the site into `out` from the records under `root` (the repository); returns the pages written.
+
+    `url` is the hosted try-it's address; by default it is read from replay/live.json."""
     out, root = out.resolve(), root.resolve()
     if root.is_relative_to(out) or (out.is_dir() and any(out.iterdir()) and not (out / "static" / "replay.css").exists()):
         raise NoRecords(f"{out} holds something other than a replay site; choose an empty folder for --out")
@@ -536,5 +594,7 @@ def build(root: Path, out: Path) -> list[Path]:
         shutil.copytree(str(static), out / "static", ignore=shutil.ignore_patterns("__pycache__"))
         records = {s.folder: build_check(out, s) for s in CHECKS}
         _write(out / "study" / "index.html", study_page(out))
-        _write(out / "index.html", landing(records))
+        url = live_url(root) if url is None else url
+        _write(out / "index.html", landing(records, url))
+        _write(out / "ci" / "index.html", ci(root, url))
     return sorted(out.rglob("*.html"))
