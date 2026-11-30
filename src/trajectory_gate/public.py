@@ -67,6 +67,7 @@ class Limits:
     check_seconds: int = 600         # a check still running after this is stopped
     key_cases: int = 5               # cases in one check on the visitor's key
     idle_minutes: int = 30           # a check is deleted this long after it was last opened
+    kept_checks: int = 100           # finished checks kept at most (about 0.6 MB each); the least recently opened goes first
     cap_usd: float = 0.50            # the default cap on one check's spend on the visitor's key
     cap_min_usd: float = 0.01
     cap_max_usd: float = 2.00
@@ -331,6 +332,9 @@ class Checks:
                 raise Refused(503, f"Busy: {self.limits.concurrent_checks} checks are running here, the most this small "
                                    "server runs at once. Try again in a minute.")
             self._take("check", ip, self.limits.checks_per_hour, "checks")
+            finished = sorted((r for r in self.by_id.values() if r.state not in RUNNING), key=lambda r: r.seen)
+            for old in finished[: max(0, len(self.by_id) + 1 - self.limits.kept_checks)]:
+                del self.by_id[old.id]
             run = VisitorRun(choice, ip)
             run.begin()
             self.by_id[run.id] = run

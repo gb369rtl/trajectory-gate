@@ -326,6 +326,20 @@ def test_a_check_is_deleted_after_30_idle_minutes_and_the_visitor_is_told(monkey
     assert c.get(f"/api/runs/{body['id']}/events").status_code == 404
 
 
+def test_only_the_most_recently_opened_checks_are_kept():
+    checks = public.Checks(replace(public.LIMITS, kept_checks=3, checks_per_hour=100, concurrent_checks=100))
+    choice = public.parse_choice({"build": "unchanged", "set": "support-desk", "model": "stand-in"})
+    runs = []
+    for _ in range(3):
+        run = checks.admit(choice, "a")
+        run.finish("passed", "done", {})
+        runs.append(run)
+    runs[0].seen += 1000  # opened again just now: the oldest-opened is now runs[1]
+    checks.admit(choice, "a")
+    assert checks.get(runs[1].id) is None and checks.get(runs[0].id) is runs[0] and checks.get(runs[2].id) is runs[2]
+    assert public.LIMITS.kept_checks == 100
+
+
 def test_stop_a_check():
     c = app(replace(FAST, workers_stand_in=1))
     _, body = start(c, build="unchanged", set="support-desk", model="stand-in")
