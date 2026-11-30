@@ -13,7 +13,7 @@ from __future__ import annotations
 import os
 
 from ..harness import LiveTools, ToolAgent
-from ..llm import default_spec, make_llm
+from ..llm import LLM, default_spec, make_llm
 from .scripted import policy_bot
 from .support import Shop, load_cases, make_agent
 
@@ -33,8 +33,17 @@ def model_spec() -> str:
 
 def agent() -> ToolAgent:
     spec = model_spec()
-    llm = policy_bot() if spec == "policy-bot" else make_llm(spec)
+    return stand_in_agent() if spec == "policy-bot" else agent_on(make_llm(spec))
+
+
+def agent_on(llm: LLM) -> ToolAgent:
+    """The agent on a model built elsewhere (tg serve's public mode builds one with the visitor's own key)."""
     return make_agent(llm, effort=os.environ.get("TG_EFFORT") or "low", build=os.environ.get("GITHUB_SHA", ""))
+
+
+def stand_in_agent() -> ToolAgent:
+    """The agent on the rule-based stand-in, whatever TG_MODEL says."""
+    return make_agent(policy_bot(), effort=os.environ.get("TG_EFFORT") or "low", build=os.environ.get("GITHUB_SHA", ""))
 
 
 def live_tools() -> LiveTools:
