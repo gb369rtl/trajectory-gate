@@ -1,0 +1,47 @@
+/* The hosted try-it's form. Extends theme.css and app.css; no new colours. */
+
+.try .try-run{grid-column:1/8;min-width:0}
+.try .try-side{grid-column:9/-1;align-self:start;min-width:0}
+.try-run h2,.try-side h2{border-top:2px solid var(--ink);padding-top:12px}
+.try .lede{font-size:19px;line-height:28px;max-width:66ch;margin:8px 0 12px}
+
+.try-form fieldset{border:0;margin:0 0 24px;padding:0;min-width:0}
+.try-form legend{font-weight:700;font-size:17px;line-height:24px;padding:0;margin:0 0 4px}
+.option{display:grid;grid-template-columns:24px minmax(0,1fr);gap:0 8px;padding:10px 0;border-top:1px solid var(--hair)}
+.option[hidden]{display:none}
+.option input{margin:3px 0 0;width:18px;height:18px;accent-color:var(--ink)}
+.option label{font-weight:600;cursor:pointer}
+.option .hint{grid-column:2;max-width:70ch}
+.key-panel{margin:4px 0 8px 32px;padding:12px 0 4px 16px;border-left:2px solid var(--ink);display:flex;flex-direction:column;gap:16px}
+.key-panel[hidden]{display:none}
+.key-panel .field p{margin:4px 0 0}
+.field-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 24px}
+fieldset.cases{margin:0 0 8px 32px}
+fieldset.cases[hidden]{display:none}
+fieldset.cases legend{font-size:14px;line-height:20px;font-weight:600}
+fieldset.cases legend .hint{font-weight:400}
+fieldset.cases ul{list-style:none;margin:6px 0 0;padding:0;columns:2 240px;column-gap:24px}
+fieldset.cases li{display:flex;gap:8px;align-items:center;padding:3px 0;break-inside:avoid}
+fieldset.cases input{width:16px;height:16px;margin:0;accent-color:var(--ink);flex:none}
+fieldset.cases label{cursor:pointer;overflow-wrap:anywhere}
+fieldset.cases .mono{font-size:13px}
+fieldset.cases .bl{margin-left:8px;color:var(--ink-2);font:400 12px/18px var(--mono)}
+.estimate{margin:0;padding:8px 0 8px 12px;border-left:2px solid var(--ink);max-width:76ch}
+.try-form .run{margin-top:16px}
+.limits{margin-top:20px;max-width:80ch}
+
+.try-side section{margin-bottom:32px}
+.try-side .hint{margin-bottom:4px}
+.plain{list-style:none;margin:0;padding:0}
+.plain li{border-top:1px solid var(--hair);padding:10px 0}
+.plain li:first-child{border-top:0}
+.plain h3{font-size:15px;line-height:22px;margin:0 0 2px}
+.plain .sub{font-size:13px;line-height:20px}
+
+@media (max-width:900px){
+  .try .try-run,.try .try-side{grid-column:1/-1}
+  .try .try-side{margin-top:24px}
+  .key-panel,fieldset.cases{margin-left:0}
+  .field-row{grid-template-columns:minmax(0,1fr)}
+  .try .lede{font-size:17px;line-height:26px}
+}

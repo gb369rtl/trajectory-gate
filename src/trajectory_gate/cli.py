@@ -9,6 +9,7 @@
     tg flaky      --report-dir tg-report   the cases that make the gate noisy, from the last checks
     tg import-otel trace.jsonl --case NAME --cases cases/   turn a trace into a case
     tg serve      --cases cases/           browse recordings and the last check, run it, on http://127.0.0.1:8070/
+                  [--public]               the hosted try-it for visitors (PUBLIC_MODE=1): the stand-in or their own key
     tg replay-pages --out _site            the static site of recorded runs (GitHub Pages), from this repository
 
 --agent names the agent under test as module:object (default: the sample support desk).
@@ -260,6 +261,14 @@ def cmd_flaky(args: argparse.Namespace) -> int:
 
 
 def cmd_serve(args: argparse.Namespace) -> int:
+    if args.public or os.environ.get("PUBLIC_MODE") == "1":
+        from . import public
+
+        try:
+            public.serve(args.host, args.port, Path(args.root))
+        except ValueError as exc:  # an address for the visitors' keys that is not this machine
+            raise Unready(str(exc)) from None
+        return 0
     from .server import Config, serve
 
     serve(Config(Path(args.cases), Path(args.report_dir), Path(args.rules) if args.rules else None, args.agent, args.workers),
@@ -348,6 +357,10 @@ def main(argv: list[str] | None = None) -> int:
     srv.add_argument("--host", default=os.environ.get("TG_HOST") or "127.0.0.1", help="address to listen on (default 127.0.0.1; there is no login)")
     srv.add_argument("--port", type=int, default=int(os.environ.get("TG_PORT") or "8070"), help="port (default 8070)")
     srv.add_argument("--workers", type=int, default=5, help="replays run at once")
+    srv.add_argument("--public", action="store_true",
+                     help="the hosted try-it for visitors (also PUBLIC_MODE=1): the bundled sample cases, the stand-in or the "
+                          "visitor's own key, with limits; ignores --cases, --report-dir, --rules and --agent")
+    srv.add_argument("--root", default=".", help="in public mode, the folder holding examples/, replay/data/ and results/ (default: here)")
     srv.set_defaults(func=cmd_serve)
     fl = sub.add_parser("flaky", help="list the cases that make the gate noisy, from the last checks in a report folder")
     fl.add_argument("--report-dir", default="tg-report")

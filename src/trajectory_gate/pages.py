@@ -59,6 +59,8 @@ class Replay:
     footer: str    # the footer's contents (HTML)
     notes: dict[str, str] = field(default_factory=dict)  # what a page shows, said under its heading: "/", "/flaky", "/cases/<case>"
     csp: bool = False  # carry the Content-Security-Policy as a <meta> element (a static site cannot send headers)
+    panel: str | None = None  # replaces the Run check panel (HTML): the hosted try-it's own, live or a link to its form
+    home: str | None = None  # where the wordmark leads, when that is not the page's own check
 
 
 def _replay_note(v: View, page: str) -> str:
@@ -134,7 +136,7 @@ def frame(v: View, title: str, body: str, *, active: str, kind: str = "") -> str
         "<a class='skip' href='#main'>Skip to the content</a>"
         + (replay.band if replay else "")
         + "<header class='bar'><div class='bar-in'>"
-        f"<a class='mark' href='{esc(v.href('/'))}'>Trajectory Gate</a>"
+        f"<a class='mark' href='{esc(replay.home if replay and replay.home else v.href('/'))}'>Trajectory Gate</a>"
         f"<nav aria-label='Pages'>{nav}</nav>{_model_bar(v)}"
         f"</div>{'' if replay else _notice(v)}</header>"
         f"<main id='main' class='grid{' ' + kind if kind else ''}'>{body}</main>"
@@ -192,6 +194,8 @@ def run_panel(v: View) -> str:
                 f"its baseline, stopping once its verdict is settled), tools answered from the recording, then writes the report to {cfg.report_dir}.")
     rail = "".join(f'<li class="{esc(c["status"])}" title="{esc(c["case"])}"></li>' for c in run["cases"])
     rail += "<li></li>" * max((run["total"] or 0) - len(run["cases"]), 0)
+    if v.replay and v.replay.panel is not None:
+        return v.replay.panel
     if v.replay:  # a static copy: the button is shown as it was, but cannot run anything
         return ('<div class="run">'
                 '<button type="button" class="btn" disabled>Run check</button>'

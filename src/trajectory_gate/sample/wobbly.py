@@ -19,7 +19,7 @@ import os
 import threading
 
 from ..harness import ToolAgent
-from ..llm import make_llm
+from ..llm import LLM, make_llm
 from ..sample.support import SYSTEM_PROMPT
 from . import more, target
 from .scripted import policy_bot
@@ -40,8 +40,16 @@ _lock = threading.Lock()
 
 def agent() -> ToolAgent:
     spec = target.model_spec()
-    if spec != "policy-bot":
-        return make_agent(make_llm(spec), prompt=PROMPT, effort=os.environ.get("TG_EFFORT") or "low", build="soften-rule-1")
+    return stand_in_agent() if spec == "policy-bot" else agent_on(make_llm(spec))
+
+
+def agent_on(llm: LLM) -> ToolAgent:
+    """This build on a model built elsewhere (tg serve's public mode builds one with the visitor's own key)."""
+    return make_agent(llm, prompt=PROMPT, effort=os.environ.get("TG_EFFORT") or "low", build="soften-rule-1")
+
+
+def stand_in_agent() -> ToolAgent:
+    """This build on the rule-based stand-in: every seventh replay in the process skips the lookup."""
     with _lock:
         n = next(_builds)
     return make_agent(policy_bot(skip_lookup=n % EVERY == 0), prompt=PROMPT, build="soften-rule-1")

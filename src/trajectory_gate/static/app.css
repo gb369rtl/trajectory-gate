@@ -25,6 +25,10 @@
 .btn.quiet:hover{background:var(--ground);box-shadow:inset 0 0 0 1px var(--ink)}
 .btn:disabled{background:var(--ground);color:var(--ink-2);border-color:var(--hair);cursor:not-allowed;box-shadow:none}
 .btn[hidden]{display:none}
+a.btn{display:inline-block;text-decoration:none;text-align:center}
+a.btn:hover{text-decoration:none}
+.btn.small{min-height:32px;padding:4px 12px;font-size:14px}
+.spend{margin:0;flex:1 1 100%;color:var(--ink);font-size:14px;line-height:20px}
 .run-state{margin:0;flex:1 1 320px;color:var(--ink-2);max-width:72ch}
 .rail{list-style:none;margin:4px 0 0;padding:0;flex:1 1 100%;display:flex;align-items:center;
   background:linear-gradient(var(--ink),var(--ink)) 0 50%/100% 3px no-repeat;min-height:20px}
@@ -35,6 +39,29 @@
 .rail li.fail::before,.rail li.deviated::before{background:var(--signal);border-color:var(--ink)}
 .rail li.error::before{border-color:var(--caution)}
 .rail li.inconclusive::before{background:linear-gradient(90deg,var(--ink) 50%,var(--ground) 50%);border-color:var(--ink)}
+
+/* Live, not a recording: the live band (the replay band's counterpart) and the live tag */
+.live-band{border-bottom:2px solid var(--ink);font-size:14px;line-height:20px}
+.live-band p{max-width:1440px;margin:0 auto;padding:8px 24px;display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}
+.live-band p>span{flex:1 1 360px}
+.live-band .aspect{display:inline-block;width:12px;height:16px;margin-right:10px;vertical-align:-3px;background:var(--proceed);border:2px solid var(--ink)}
+.live-band b{font-weight:700}
+.live-band .mono{font-size:13px}
+.live-band a{white-space:nowrap}
+.live-tag{display:inline-flex;align-items:center;gap:5px;margin-right:10px;padding:0 6px;border:1px solid var(--ink);font-size:12px;line-height:18px;font-weight:700;vertical-align:1px}
+.live-tag::before{content:"";width:7px;height:9px;background:var(--proceed);border:1px solid var(--ink)}
+.live-tag.off::before{background:var(--ground)}
+
+/* Form fields: square, ink-cased, values in the mono face */
+.field{display:flex;flex-direction:column;gap:4px;min-width:0}
+.field label{font-weight:600}
+.field input,.field select{font:400 14px/20px var(--mono);color:var(--ink);background:var(--ground);border:2px solid var(--ink);border-radius:0;min-height:40px;padding:8px 10px;width:100%}
+.field select{font-family:var(--sans);font-size:15px}
+.field input[aria-invalid]{border-color:var(--stop)}
+.hint{margin:0;color:var(--ink-2);font-size:13px;line-height:20px}
+.hint a{color:var(--ink)}
+.field-error{margin:0;color:var(--stop);font-size:13px;line-height:20px;font-weight:600}
+.field-error[hidden]{display:none}
 
 /* Results on the overview */
 .lines h2{margin-top:0}
@@ -94,6 +121,7 @@ td.when{white-space:nowrap;color:var(--ink-2)}
 
 @media (max-width:900px){
   .bar-in{padding:12px 16px}
+  .live-band p{padding:8px 16px}
   .bar nav{flex-wrap:wrap;gap:4px 18px}
   .bar nav a{white-space:nowrap}
   .model{margin-left:0;flex-basis:100%}
