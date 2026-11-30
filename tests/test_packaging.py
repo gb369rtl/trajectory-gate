@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import yaml
@@ -67,3 +68,30 @@ def test_the_bundled_wobbly_report_is_three_real_checks_in_a_row(tmp_path, monke
     assert key(fresh) == key(bundled)
     assert {c["status"] for c in bundled["cases"]} == {"fail", "inconclusive", "pass"}
     assert len(bundled["flaky"]["cases"]) == 4 and bundled["flaky"]["checks"] == 3
+
+
+def test_the_image_carries_what_public_mode_serves_and_compose_runs_it_without_keys():
+    from trajectory_gate import ci_page, public
+
+    text = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    shipped = [line.split()[1] for line in text.splitlines() if line.startswith("COPY ") and "--from" not in line and "--chown" not in line]
+    shipped += [line.split()[2] for line in text.splitlines() if line.startswith("COPY --chown")]
+    needed = [s.cases for s in public.SETS.values()] + [r.report for r in public.REPORTS.values()] + [str(Path(ci_page.COST_RECORD).parent)]
+    for path in needed:
+        assert any(path == s or path.startswith(s.rstrip("/") + "/") for s in shipped), path
+    ignored = (ROOT / ".dockerignore").read_text(encoding="utf-8").split()
+    assert "replay" not in ignored and "results" not in ignored
+    svc = yaml.safe_load((ROOT / "compose.yaml").read_text(encoding="utf-8"))["services"]["public"]
+    assert svc["profiles"] == ["public"] and svc["environment"] == {"PUBLIC_MODE": "1"} and svc["ports"] == ["127.0.0.1:8071:8070"]
+    assert not any("KEY" in name for name in svc["environment"])
+
+
+def test_ci_builds_the_image_on_arm64_and_pushes_nothing():
+    jobs = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))["jobs"]
+    arm = jobs["docker-arm64"]
+    assert arm["runs-on"] == "ubuntu-24.04-arm"
+    build = next(s for s in arm["steps"] if str(s.get("uses", "")).startswith("docker/build-push-action@"))
+    assert build["with"]["platforms"] == "linux/arm64" and build["with"]["push"] is False
+    for job in ("docker", "docker-arm64"):
+        assert any("PUBLIC_MODE=1" in s.get("run", "") and "/healthz" in s.get("run", "") for s in jobs[job]["steps"]), job
+    assert not any('"push": true' in json.dumps(job) for job in jobs.values())
