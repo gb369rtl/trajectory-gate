@@ -620,7 +620,8 @@ LOGGING = {
         "uvicorn": {"handlers": [], "level": "INFO", "propagate": True},
         "uvicorn.error": {"handlers": [], "level": "INFO", "propagate": True},
         "uvicorn.access": {"handlers": [], "level": "WARNING", "propagate": False},
-        "anthropic": {"level": "WARNING"}, "httpx": {"level": "WARNING"}, "httpcore": {"level": "WARNING"},
+        # The SDK's clients log every request's URL; the access log already says what a visitor asked for.
+        **{name: {"level": "WARNING"} for name in ("anthropic", "httpx", "httpcore", "httpx2", "httpcore2")},
     },
 }
 

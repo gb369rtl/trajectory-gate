@@ -411,6 +411,12 @@ def test_the_key_goes_only_to_anthropic_or_this_machine(monkeypatch, capsys):
     assert "may only name this machine" in capsys.readouterr().err
 
 
+def test_the_model_clients_do_not_log_each_request():
+    for name in ("anthropic", "httpx", "httpcore", "httpx2", "httpcore2"):
+        assert public.LOGGING["loggers"][name]["level"] == "WARNING", name
+    assert public.LOGGING["handlers"]["stderr"]["filters"] == ["redact"]
+
+
 def test_healthz_says_public_mode():
     body = app().get("/healthz").json()
     assert body["status"] == "ok" and body["mode"] == "public" and body["ready"] is True and body["checks"] == {"running": 0, "most": 2}
