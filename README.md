@@ -88,6 +88,10 @@ Two ways, neither of them a server of yours to run.
 
 <img src="docs/try-check.png" alt="A visitor's check of the drifted build on the stand-in: 24 of 30 cases failed, each at the skipped check_policy step" width="560"> <img src="docs/try-phone.png" alt="The try-it on a phone" width="220">
 
+The one real check made through that path so far, started from the form on 2026-11-30 with the budget gate standing in for a visitor's key: the drifted build over the four cases recorded with Haiku 5.5, on Claude Haiku 5.5, failed 2 of 4 for $0.0159 ([RESULTS.md](RESULTS.md#the-hosted-try-it-2026-11-30)).
+
+<img src="docs/try-haiku.png" alt="A real check on the key path: the drifted build on Claude Haiku 5.5 failed 2 of 4 cases; $0.0159 spent of a $0.10 cap; the conversation case's runs put check_policy elsewhere in user turn 1, and the policy-outage case broke its rules" width="760">
+
 **The key.** One field: "Your Anthropic API key", with "Used only for this session, sent only to Anthropic, never stored or logged." and a link to <https://console.anthropic.com/>. The page keeps it in the tab's `sessionStorage` (never `localStorage` or a cookie) and sends it in the `X-Anthropic-Key` header of the request that starts a check, never in a URL. The server checks it with `GET /v1/models`, which costs nothing, hands it to one Anthropic client for that check, sends it to api.anthropic.com only, and drops it when the check ends. Nothing writes it: a log filter and every message a visitor sees take keys out. Anthropic's errors are said in a sentence with Anthropic's own words: an invalid key (401), no credit left (400), rate limited (429), overloaded (529). A test drives a whole session with a fake `sk-ant-test-...` key against a local fake of the API and then looks for it in every response, log line, check record, file and built page.
 
 | Limit in public mode (`public.LIMITS`, shown on the page) | Value |
