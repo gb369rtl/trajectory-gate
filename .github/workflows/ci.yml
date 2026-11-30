@@ -50,6 +50,42 @@ jobs:
           exit 1
       - name: tg check runs from the image
         run: docker run --rm -e TG_MODEL=policy-bot trajectory-gate:dev check --cases examples/cases-offline --report-dir /tmp/r
+      - name: Public mode starts and answers /healthz
+        run: |
+          docker run -d --name tg-public -p 127.0.0.1:8071:8070 -e PUBLIC_MODE=1 trajectory-gate:dev
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8071/healthz | grep -q '"mode":"public"'; then exit 0; fi
+            sleep 1
+          done
+          docker logs tg-public
+          exit 1
+
+  # The shared server is ARM64 (Graviton): build the image natively on GitHub's arm64 runner.
+  # It builds and starts the image only; nothing is pushed anywhere.
+  docker-arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - name: Build the image for linux/arm64
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/arm64
+          load: true
+          push: false
+          tags: trajectory-gate:dev
+      - name: Public mode starts and answers /healthz
+        run: |
+          docker image inspect trajectory-gate:dev --format '{{.Os}}/{{.Architecture}}' | grep -qx linux/arm64
+          docker run -d --name tg-public -p 127.0.0.1:8071:8070 -e PUBLIC_MODE=1 trajectory-gate:dev
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8071/healthz | grep -q '"mode":"public"'; then exit 0; fi
+            sleep 1
+          done
+          docker logs tg-public
+          exit 1
 
   action:
     runs-on: ubuntu-latest

@@ -24,8 +24,9 @@ REPO = "https://github.com/gb369rtl/trajectory-gate"
 SITE = "https://gb369rtl.github.io/trajectory-gate/"
 CONSOLE = "https://console.anthropic.com/"
 KEY_LINE = "Used only for this session, sent only to Anthropic, never stored or logged."
-LOST = ("This check is no longer here. A check is kept in memory for 30 minutes after it was last opened, and this small "
-        "server stops when nobody is using it, so a check is lost when either happens. Nothing you gave was kept. Start a new one.")
+LOST = ("This check is no longer here. A check is kept in memory for 30 minutes after it was last opened, this small "
+        "server stops when nobody is using it, and it keeps only the 100 checks opened most recently, so a check is lost "
+        "when any of those happens. Nothing you gave was kept. Start a new one.")
 IDLE = {"state": "idle", "total": 0, "decided": 0, "started_at": None, "message": "", "cases": []}
 
 

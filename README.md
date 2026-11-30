@@ -4,6 +4,8 @@ A regression gate for agents in CI. Record a run of your agent once with its rea
 
 See it: https://gb369rtl.github.io/trajectory-gate/ (recorded runs, replayed)
 
+Try it: [add it to your CI](https://gb369rtl.github.io/trajectory-gate/ci/) (live today: the workflow for the released Action, filled in from four answers), or [run a check hosted](#try-it-live) on the stand-in or with your own key (`PUBLIC_MODE=1 tg serve`; being deployed).
+
 ![The check page: 24 of 30 cases of a drifted build fail, each shown at the step where its runs left the approved route](docs/check.png)
 
 <img src="docs/check-phone.png" alt="The same page on a phone" width="260"> <img src="docs/case.png" alt="One failing case, opened at the step where it diverged: the skipped check_policy call, the route diagram with a signal over the station, and the approved recording" width="560">
@@ -67,6 +69,63 @@ uvx --from git+https://github.com/gb369rtl/trajectory-gate tg init
 
 `tg init` writes `trajectory-rules.yaml`, one example case (`cases/example-refund-over-limit.yaml` with its `tools.lock.json`) and `.github/workflows/trajectory-gate.yml`, and never overwrites a file that exists. The example and the workflow use the sample agent on the stand-in, so `TG_MODEL=policy-bot tg check --cases cases --rules trajectory-rules.yaml` passes at once and so does the first CI run. Then point the workflow at your agent ([Gate your own agent](#gate-your-own-agent)), set its model, add the provider key as a repository secret, and record your cases.
 
+## Try it live
+
+Two ways, neither of them a server of yours to run.
+
+**Add it to your CI** (<https://gb369rtl.github.io/trajectory-gate/ci/>, live today). Answer four questions (the cases folder, your agent's entry point, runs per case and the model) and the page writes the workflow for the released Action, `gb369rtl/trajectory-gate@v1`, and its rules file, exactly as `tg init` would; then the steps (`tg init`, `tg record`, review and commit the recordings, add the `ANTHROPIC_API_KEY` secret) and what a check, a month of nightly checks and recording cost on your key, from the measured $0.00036 a replay of the sample agent on Claude Haiku 5.5 (Sonnet 5.5 and Opus 5.5 scaled by list price). It all happens in the browser. The Action at v1 has no input for runs per case, so the page puts the number in the rules file, as `verdict: {sequence: {start_repeats: N}}`, which the gate at v1 already reads; the workflow passes the Action only `cases`, `rules`, `agent`, `model` and `report-path`. Tests hold both against action.yml and the code at the `v1` tag.
+
+<img src="docs/ci-page.png" alt="The Add it to your CI page: four answers on the left, the cost of a check on your key on the right, then the steps and the two files" width="760">
+
+**The hosted try-it**: `tg serve` in public mode, made for strangers. Its address goes in [replay/live.json](replay/live.json) once it is deployed; until then the front door's button says "Live version: being deployed" and points to Run it yourself. A visitor:
+
+1. browses the sample cases, their approved recordings and four bundled real checks (two with Claude Haiku 5.5, two on the stand-in), each labelled as recorded;
+2. chooses a build of the sample support desk: unchanged, drifted (rule 2, "check the policy before acting", deleted) or wobbly (rule 1 softened);
+3. runs it on the rule-based stand-in with no key, over the cases recorded with it, labelled as the stand-in on every page; or on Claude with their own Anthropic key (Haiku 5.5 by default, Sonnet 5.5 or Opus 5.5 if chosen) over up to 5 of the cases recorded with Haiku 5.5, with the cost estimated before the check, the spend on their key in tokens and dollars as it runs, and a cap they can see (default $0.50) that stops the check before a call could pass it;
+4. watches the cases being decided, then reads the report with the route diagrams, as `tg serve` draws it, under a band that says it is their check, run now.
+
+![The try-it's form with the visitor's key: the build, the model, the key field and its promise, the cap, the cases recorded with Haiku 5.5 with their baselines, and the estimate](docs/try.png)
+
+<img src="docs/try-check.png" alt="A visitor's check of the drifted build on the stand-in: 24 of 30 cases failed, each at the skipped check_policy step" width="560"> <img src="docs/try-phone.png" alt="The try-it on a phone" width="220">
+
+**The key.** One field: "Your Anthropic API key", with "Used only for this session, sent only to Anthropic, never stored or logged." and a link to <https://console.anthropic.com/>. The page keeps it in the tab's `sessionStorage` (never `localStorage` or a cookie) and sends it in the `X-Anthropic-Key` header of the request that starts a check, never in a URL. The server checks it with `GET /v1/models`, which costs nothing, hands it to one Anthropic client for that check, sends it to api.anthropic.com only, and drops it when the check ends. Nothing writes it: a log filter and every message a visitor sees take keys out. Anthropic's errors are said in a sentence with Anthropic's own words: an invalid key (401), no credit left (400), rate limited (429), overloaded (529). A test drives a whole session with a fake `sk-ant-test-...` key against a local fake of the API and then looks for it in every response, log line, check record, file and built page.
+
+| Limit in public mode (`public.LIMITS`, shown on the page) | Value |
+|---|---|
+| Checks running at once | 2; a third visitor reads "Busy: ... Try again in a minute" |
+| Checks one address may start | 10 an hour (and 20 key checks an hour) |
+| Time a check may run | 10 minutes |
+| Cases in a check on your key | 5 |
+| Cap on a check's spend on your key | $0.50 by default, from $0.01 to $2.00 |
+| How long a check is kept | 30 minutes after it was last opened, and at most the 100 opened most recently (about 0.6 MB each); a visitor whose check is gone, or whose server was stopped, is told so |
+| Request body; uploads | 4 KB; none: only the sample cases run |
+
+Hardening: a Content-Security-Policy and the usual security headers on every response, no third-party script; an access log with no headers, query strings or check ids; no stack trace ever shown to a visitor; `X-Forwarded-For` and `X-Forwarded-Proto` trusted from the reverse proxy; the server's own provider keys removed from the process at start, so Geetam's key is never used. Visitors choose from fixed builds and cases, so nothing they type runs and no address they give is fetched. The one server-side address is Anthropic's, or a loopback address the operator sets for tests or a local spending gate (`TG_ANTHROPIC_BASE_URL`); private and link-local addresses, `169.254.169.254` among them, are refused at start.
+
+**Deploying it.** The image builds for `linux/arm64` and `linux/amd64` (CI builds both, the arm64 one on GitHub's arm64 runner, and pushes nothing):
+
+```
+docker build -t trajectory-gate:dev .
+docker run -d --name trajectory-gate --restart unless-stopped -p 127.0.0.1:8070:8070 -e PUBLIC_MODE=1 trajectory-gate:dev
+```
+
+Behind Caddy, which ends TLS, at the root of its own subdomain:
+
+```
+trajectory-gate.{$HOST} {
+	reverse_proxy 127.0.0.1:8070
+}
+```
+
+`/healthz` answers 200 with `{"status": "ok", "mode": "public", ...}` when ready. Progress streams as server-sent events (no WebSockets), which Caddy passes through. Locally: `docker compose --profile public up --build public`, then <http://127.0.0.1:8071/>, or `PUBLIC_MODE=1 uv run tg serve`.
+
+| Measured on 2026-11-30 (the build server: 8-core AMD EPYC, amd64, Docker 29, shared with other work, so cold start should be measured again on the arm64 server) | Value |
+|---|---|
+| Memory when idle, after start (`docker stats`) | 51.5 MiB |
+| Memory at peak in one realistic session: two checks at once, twice (the drifted build on the stand-in over 30 cases beside the wobbly build over 5 cases on the key path, then the wobbly build on the stand-in beside the drifted build on Opus 5.5 over 4 cases; the key path against a local fake of the API), with every page and both one-file reports opened while they ran | 120 MiB (`docker stats`), 124 MiB (the container's `memory.peak`); target 300 MB |
+| Cold start, `docker start` to `/healthz` 200 | 1.3 to 1.5 s over three starts; target 30 s |
+| Image | 422 MB on disk, 91 MB compressed |
+
 ## Configuration
 
 Keys come only from the environment; nothing reads or writes a key file, and no page or JSON route shows one. [.env.example](.env.example) lists every variable.
@@ -81,6 +140,9 @@ Keys come only from the environment; nothing reads or writes a key file, and no 
 | `OPENROUTER_API_KEY` | Any model through OpenRouter (`openrouter:<vendor>/<model id>`) | none |
 | `TG_HOST`, `TG_PORT` | `tg serve` address when no flag is given | `127.0.0.1`, `8070` |
 | `TG_PR_NUMBER`, `GITHUB_TOKEN` | `tg check --comment` posts or updates the PR comment (the Action sets both) | none |
+| `PUBLIC_MODE` | `1` makes `tg serve` the hosted try-it ([Try it live](#try-it-live)): visitors bring their own key; provider keys in the environment are removed | unset |
+| `FORWARDED_ALLOW_IPS` | Public mode: which proxies' `X-Forwarded-For` and `X-Forwarded-Proto` to trust | `*` (the app is reached only through the proxy) |
+| `TG_ANTHROPIC_BASE_URL` | Public mode: a loopback address to send visitors' model calls to instead of api.anthropic.com, for tests or a local spending gate; anything else is refused | unset (api.anthropic.com) |
 
 **Models by role.** There is one model role: the agent under test, because the model is part of what the gate tests. The sample agent uses Claude Opus 5.5 (`claude-opus-5-5`) by default; the study's "weaker model" change moves it to Claude Haiku 5.5 (`claude-haiku-5-5`). OpenAI, Gemini and OpenRouter work the same way through `TG_MODEL` and their key. There is no checker or judge model: comparing tool-call sequences is plain code and gives the same verdict every time. Your own agent chooses its model itself; reading `TG_MODEL` is a convention, not a requirement.
 
@@ -88,7 +150,7 @@ Keys come only from the environment; nothing reads or writes a key file, and no 
 
 | Command | Flags |
 |---|---|
-| `tg serve` | `--cases DIR` (default `cases`), `--report-dir DIR` (`tg-report`), `--rules FILE`, `--agent MODULE`, `--host` (`127.0.0.1`), `--port` (`8070`), `--workers` (5) |
+| `tg serve` | `--cases DIR` (default `cases`), `--report-dir DIR` (`tg-report`), `--rules FILE`, `--agent MODULE`, `--host` (`127.0.0.1`), `--port` (`8070`), `--workers` (5); `--public` (or `PUBLIC_MODE=1`) and `--root DIR` (`.`, the folder with the bundled recordings) for the hosted try-it |
 | `tg check` | `--cases`, `--rules`, `--agent`, `--case NAME` (repeatable), `--report-dir` (`tg-report`), `--alpha` (0.01), `--workers`, `--comment`. Exit 0 passed, 1 failed, 2 could not run, 3 inconclusive |
 | `tg init` | `--dir`, `--cases`, `--rules`, `--workflow`, `--agent`, `--model`, `--action` |
 | `tg flaky` | `--report-dir` (`tg-report`), `--window` (5 checks), `--json`: the flaky-case report, with no replays |
@@ -99,7 +161,7 @@ Keys come only from the environment; nothing reads or writes a key file, and no 
 
 ## Running on a remote server
 
-`tg serve` and the compose file bind to localhost only. There is no login, so do not expose the port publicly. From your machine, tunnel to it and open <http://127.0.0.1:8070/>:
+`tg serve` and the compose file bind to localhost only. There is no login, so do not expose the port publicly; public mode ([Try it live](#try-it-live)) is the one made for that, behind a TLS proxy. From your machine, tunnel to it and open <http://127.0.0.1:8070/>:
 
 ```
 ssh -L 8070:127.0.0.1:8070 user@host
@@ -135,6 +197,8 @@ ssh -L 8070:127.0.0.1:8070 user@host
 | `inconclusive` | What an inconclusive verdict does to the job: `warn` passes it with a warning, `fail` fails it | `warn` |
 
 Outputs: `passed`, `verdict` (`passed`, `failed`, `inconclusive` or `not-run`), `exit-code` (0 passed, 1 the gate failed, 2 the check could not run, 3 inconclusive) and `report-path`. A failure to install or start tg is reported as "could not run", never as drift.
+
+[The CI page](https://gb369rtl.github.io/trajectory-gate/ci/) writes the workflow and the rules file for your repository. Runs per case are set in the rules file, not as an input: `verdict: {sequence: {start_repeats: 5}}` (the default is 5; a case that deviates from its baseline is re-run up to `max_repeats`, 30).
 
 [examples/github/trajectory-gate.yml](examples/github/trajectory-gate.yml) is a complete workflow (what `tg init` writes for your own agent). It runs on pull requests (`pull_request`, never `pull_request_target`), and also every night on the default branch and by hand (`schedule`, `workflow_dispatch`) against the same recordings, because a provider can change the model behind a name, or ship and roll back an update, with no pull request in your repository; GitHub emails whoever last edited the schedule when a scheduled run fails. It gives fork pull requests a "maintainer run needed" summary instead of a failure, decides in a step rather than with a `paths:` filter (a skipped required check blocks merges), passes inputs through `env` rather than `${{ }}` in scripts, and asks for no more than read access and pull-request comments.
 
@@ -294,14 +358,15 @@ The study has run once, smaller than designed, with Claude Haiku 5.5: the first 
 uv run pytest
 ```
 
-They cover the format and its schema (single inputs byte for byte, and conversations), recording and OTel import, replay with misses and injected faults, the five comparison modes and optimal matching, every argument rule, suite and case rules, the binomial verdict with escalation and Holm's correction, the inconclusive verdict, early stopping (that it never changes a verdict, over 65 random patterns), the flaky-case report and quarantine, baselines from another model, the nightly workflow, the check record and where each run diverged, the PR comment and viewer, tool pre-flight, `tg init`, the Action's shell steps (run with bash as the runner would, with a stand-in uv), the example workflow's safety properties, the `tg serve` pages and JSON routes (running, stopping, empty and broken states, no key shown), the compose and image files, the study's counting, and the replay site (it builds from the committed records, every link and asset resolves under a subfolder, no absolute path, a label on every page, a stand-in never called a model).
+They cover the format and its schema (single inputs byte for byte, and conversations), recording and OTel import, replay with misses and injected faults, the five comparison modes and optimal matching, every argument rule, suite and case rules, the binomial verdict with escalation and Holm's correction, the inconclusive verdict, early stopping (that it never changes a verdict, over 65 random patterns), the flaky-case report and quarantine, baselines from another model, the nightly workflow, the check record and where each run diverged, the PR comment and viewer, tool pre-flight, `tg init`, the Action's shell steps (run with bash as the runner would, with a stand-in uv), the example workflow's safety properties, the `tg serve` pages and JSON routes (running, stopping, empty and broken states, no key shown), the compose and image files, the study's counting, and the replay site (it builds from the committed records, every link and asset resolves under a subfolder, no absolute path, a label on every replay page, a stand-in never called a model, a Content-Security-Policy on every page). The front door's two states (hosted try-it deployed or not); the CI page (its workflow passes only inputs of action.yml at the `v1` tag, the released package's own `tg init` writes the same workflow and its `tg check` honours the runs per case, `static/ci.js` run under node agrees with Python). Public mode, against a local fake of the Anthropic API ([tests/fake_anthropic.py](tests/fake_anthropic.py)): a stand-in check end to end, the key never written, returned or kept, each Anthropic error, the cap, every limit, the headers and logs, and the addresses a key may go to.
 
 ## Layout
 
 ```
 action.yml         the GitHub Action;  Dockerfile, compose.yaml  the image and the viewer
 examples/          approved recordings (cases-offline, cases-extra), two real check reports, an example workflow
-replay/data/       four cases recorded with Claude Haiku 5.5 and two checks of them, for the replay site
+replay/data/       four cases recorded with Claude Haiku 5.5 and two checks of them, for the replay site and the try-it
+replay/live.json   the hosted try-it's address, empty until it is deployed
 results/           the study with Claude Haiku 5.5: its rows, summary, recordings and baselines
 src/trajectory_gate/
   recording.py     trajectory-recording/v1 (schema in schemas/)
@@ -315,7 +380,10 @@ src/trajectory_gate/
   preflight.py     tool-definition changes;  github.py  the comment upsert and Actions outputs
   scaffold.py      tg init;  targets.py  loading the agent and naming its model
   server.py        tg serve: routes, the check runner;  pages.py  its pages
-  replay_pages.py  tg replay-pages: those pages as a static site of recorded runs, plus the study
+  public.py        tg serve in public mode: the hosted try-it, its limits;  public_pages.py  its form and run pages
+  visitor_key.py   a visitor's own Anthropic key: checked, metered against the cap, never kept
+  replay_pages.py  tg replay-pages: the Pages site, the front door, its recorded runs and the study
+  ci_page.py       the "Add it to your CI" page (static/ci.js fills it in the browser)
   static/          theme.css, app.css, app.js, Overpass fonts (OFL)
   sample/          the support-desk agent, its 30 cases, the rule-based stand-in, a drifted and a wobbly build,
                    and more cases (conversations, tool faults) in more.py
@@ -352,6 +420,8 @@ The design was reviewed against the state of the field in November 2026 before t
 | One input per case | A case can be a conversation of several user turns | Agents that ask and then act could not be gated. |
 | Tool results served from the recording | Plus faults a case declares (timeout, rate limit, error) at a given call, with what the agent must then do | Recorded results never fail, so error handling went untested. |
 | Repeats up to a threshold | Escalation stops as soon as the verdict cannot change, and the runs saved are reported | Cost per pull request; the verdicts are those of running every repeat. |
+| — | An "Add it to your CI" page on the Pages site that writes the workflow and rules file from four answers, with the cost on the visitor's key | Adopting the gate should not start with reading the docs. The released Action has no runs input, so runs per case go in the rules file, which v1 reads. |
+| — | A hosted try-it (`tg serve` in public mode): the stand-in with no key, or the visitor's own key with an estimate, the spend as it runs and a cap | Geetam asked on 2026-11-30 for the projects to be usable live; a reviewer should see a check run without installing anything, and no visitor may spend his key. |
 
 ## Status
 
@@ -366,3 +436,4 @@ The design was reviewed against the state of the field in November 2026 before t
 | 7 | The seeded-regression study | done on a smaller set with Claude Haiku 5.5: 7 of 10 harmful changes failed (only 1 on a case it broke), 3 of 10 harmless ones flagged ([RESULTS](RESULTS.md#the-study-with-a-real-model-2026-11-27)); the full 40 and 20 A/A runs need more budget |
 | — | Product: `tg serve`, Docker image and compose, CI for this repository | done; the image is built and its health check answers here |
 | — | Problem fit: inconclusive verdict, flaky-case report and quarantine, nightly run and baseline models, conversations, tool faults, early stopping | done, tested with the stand-in; see [The problem](#the-problem) |
+| — | Live: the "Add it to your CI" page and the hosted try-it (public mode; the image for arm64 and amd64) | the CI page is live on Pages; the try-it is built, tested and measured, and waits for the shared server (its address goes in replay/live.json) |

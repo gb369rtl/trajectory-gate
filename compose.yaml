@@ -21,3 +21,15 @@ services:
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
     restart: unless-stopped
+
+  # The hosted try-it, as the shared server runs it: no keys of ours, visitors bring their own.
+  #   docker compose --profile public up --build public      then http://127.0.0.1:8071/
+  public:
+    profiles: ["public"]
+    build: .
+    image: trajectory-gate:dev
+    environment:
+      PUBLIC_MODE: "1"
+    ports:
+      - "127.0.0.1:8071:8070"
+    restart: unless-stopped
