@@ -65,8 +65,6 @@ table.study .bl{color:var(--rule)}
 }
 
 /* The front door: what is live first, then the recorded runs */
-a.btn{display:inline-block;text-decoration:none;text-align:center}
-a.btn:hover{text-decoration:none}
 .try{grid-column:1/9;min-width:0}
 .try h2,.ci-steps h2,.ci-files h2{border-top:2px solid var(--ink);padding-top:12px}
 .live-list{list-style:none;margin:0;padding:0}
@@ -75,21 +73,10 @@ a.btn:hover{text-decoration:none}
 .live-list .go .btn{min-width:232px}
 .live-list p{max-width:68ch}
 .live-list pre.code{margin-bottom:0}
-.live-tag{display:inline-flex;align-items:center;gap:5px;margin-right:10px;padding:0 6px;border:1px solid var(--ink);font-size:12px;line-height:18px;font-weight:700;vertical-align:1px}
-.live-tag::before{content:"";width:7px;height:9px;background:var(--proceed);border:1px solid var(--ink)}
-.live-tag.off::before{background:var(--ground)}
 .landing .measured{grid-column:9/-1;grid-row:2/span 2}
 .landing .replays{grid-column:1/9;margin-top:40px}
 .landing .replays .after-h{margin:0 0 4px}
 .landing .own{grid-column:1/9;margin-top:40px}
-
-/* A live page's label: a proceed aspect where a replay has its band */
-.live-band{border-bottom:2px solid var(--ink);font-size:14px;line-height:20px}
-.live-band p{max-width:1440px;margin:0 auto;padding:8px 24px;display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}
-.live-band p>span{flex:1 1 360px}
-.live-band .aspect{display:inline-block;width:12px;height:16px;margin-right:10px;vertical-align:-3px;background:var(--proceed);border:2px solid var(--ink)}
-.live-band b{font-weight:700}
-.live-band .mono{font-size:13px}
 
 /* Add it to your CI */
 .ci .lede{max-width:70ch}
@@ -99,15 +86,6 @@ a.btn:hover{text-decoration:none}
 .ci-cost .sub{font-size:13px;line-height:20px}
 .ci-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 24px;border-top:2px solid var(--ink);padding-top:16px}
 .ci-form>.hint{grid-column:1/-1}
-.field{display:flex;flex-direction:column;gap:4px;min-width:0}
-.field label{font-weight:600}
-.field input,.field select{font:400 14px/20px var(--mono);color:var(--ink);background:var(--ground);border:2px solid var(--ink);border-radius:0;min-height:40px;padding:8px 10px;width:100%}
-.field select{font-family:var(--sans);font-size:15px}
-.field input[aria-invalid]{border-color:var(--stop)}
-.hint{margin:0;color:var(--ink-2);font-size:13px;line-height:20px}
-.hint a{color:var(--ink)}
-.field-error{margin:0;color:var(--stop);font-size:13px;line-height:20px;font-weight:600}
-.field-error[hidden]{display:none}
 .ci-steps{grid-column:1/-1;margin-top:48px;min-width:0}
 .steps-list{margin:0;padding:0;list-style:none;counter-reset:step}
 .steps-list>li{counter-increment:step;display:grid;grid-template-columns:32px minmax(0,1fr);border-top:1px solid var(--hair);padding:14px 0 8px}
@@ -126,6 +104,5 @@ a.btn:hover{text-decoration:none}
   .landing .measured,.ci-cost{margin-top:32px}
   .live-list>li{grid-template-columns:minmax(0,1fr)}
   .live-list .go .btn{min-width:0;width:100%}
-  .live-band p{padding:8px 16px}
   .ci-form{grid-template-columns:minmax(0,1fr)}
 }
