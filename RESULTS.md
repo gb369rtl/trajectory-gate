@@ -48,6 +48,29 @@ The four cases added on 2026-11-27 (two conversations of two user turns, two inj
 
 The verdicts are the same as on 2026-11-27. In the timeout case, every run that deviated in the unchanged agent's check passed `issue_refund` a differently worded free-text `reason`, which the case's rules compare exactly.
 
+## The hosted try-it (2026-11-30)
+
+`tg serve` in public mode, measured on the Linux build server (8-core AMD EPYC 9J14, amd64, 31 GB, Docker 29), which other work was sharing at the time: the memory figures are the app's own, but the cold start should be measured again, alone, on the arm64 server it is meant for.
+
+| What | Result |
+|---|---|
+| Memory when idle, after start | 51.5 MiB (`docker stats`) |
+| Memory at peak in one session: two checks at once, twice (the drifted build on the stand-in over 30 cases beside the wobbly build over 5 cases on the visitor-key path; then the wobbly build on the stand-in beside the drifted build on Opus 5.5 over 4 cases), every page and both one-file reports opened while they ran; the key path against a local fake of the API | 120 MiB (`docker stats`), 124 MiB (the container's cgroup `memory.peak`); the target is 300 MB |
+| Memory held by one finished check | about 0.6 MB (ten 30-case stand-in checks, `tracemalloc`); at most 100 are kept |
+| Cold start, `docker start` to `/healthz` 200 | 1.3, 1.5 and 1.3 s; the target is 30 s |
+| Image | 422 MB on disk, 91 MB compressed |
+
+**One real check through the visitor's-key path** (the one smoke run allowed, through the budget gate, which stood in for a visitor's key): the drifted build (rule 2, check the policy before acting, deleted) over the four cases recorded with Claude Haiku 5.5, on **Claude Haiku 5.5**, started from the form with a $0.10 cap. Its record was kept in memory only, as public mode does; the numbers below are from the app's state and pages.
+
+| Case (baseline) | Replays | Deviated | Verdict |
+|---|---:|---:|---|
+| address-change-two-turns (0 of 30) | 14 | 6 | **failed**: in user turn 1, check_policy came at another point in the route |
+| fault-policy-down (0 of 30) | 5 | 0 | **failed**: its rules broken in all 5 runs (cancelled after the policy error), as with the unchanged agent on 2026-11-27 and 2026-11-28 |
+| fault-lookup-timeout (19 of 30) | 23 | 14 | passed: every deviation was issue_refund's free-text reason, worded differently |
+| status-then-cancel (0 of 30) | 5 | 0 | passed |
+
+47 replays (23 more not needed once each verdict was settled), 248 model calls, $0.0159 by the app's meter, the same as the budget gate charged ($4.2082 to $4.2241 for the project). The wobbly build failed address-change-two-turns too (2026-11-28); with rule 2 deleted the drift there is where check_policy falls, not whether the lookup happens.
+
 ## The design's numbers (first written 2026-11-20, filled in 2026-11-27)
 
 The gate is built and tested, but **the study's numbers have not been measured yet**: every one needs a real model to drive the sample agent, and no key has been provided. Nothing below is an estimate. (This was the state on 2026-11-20; the study's first numbers are in the block above.)
