@@ -43,6 +43,10 @@ compare: superset
 must_call: []        # e.g. [lookup_order]
 must_not_call: []    # e.g. [delete_account]
 order: []            # e.g. [[check_policy, issue_refund]]: left before right, whenever right happens
+# After 1.0.0 (in CI, the Action at @main until v1 moves) these also take call patterns keyed
+# on arguments, and packs add ready-made ones (tg packs lists them):
+#   must_not_call: [{{tool: Bash, args: {{command: {{regex: "rm -rf"}}}}, why: destructive shell}}]
+#   packs: [coding-agent]
 
 # Argument rules, as tool.field or *.field for every tool:
 #   exact (default) | ignore | unordered_list | {{regex: "..."}} | {{type: datetime}}
