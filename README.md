@@ -31,6 +31,8 @@ Teams that ship agents which call tools (refunds, cancellations, database writes
 | The route stays the same while the agent loops, bloats or slows down | "An agent loop triggered thousands of API calls unexpectedly"; teams ask for "max turns / max tool calls / timeout ceilings per run" ([openai-agents-python #2848](https://github.com/openai/openai-agents-python/issues/2848)); "token bloat" is a named Claude Code regression ([dev.to](https://dev.to/bennialencar/cicd-evals-for-claude-code-benchmarking-claudemd-mcp-tools-and-subagent-regressions-before-4agp)); a model upgrade raised one route's latency 47% ([EvalShift](https://www.evalshift.dev/blog/llm-regression-testing-model-upgrade)) | `budget:` in a rules file: a ceiling per run (`turns: {max: 8}`, `calls.issue_refund: {max: 1}`), or an allowed rise (`tokens: "+15%"`) judged on the median of the case's runs against the calibrated median, inconclusive while it sits inside the approved build's own spread | [test_budget.py](tests/test_budget.py) |
 | Recorded tool results never fail, so error handling is never tested | Under injected faults, rate limiting did the most damage ([ReliabilityBench, arXiv 2601.06112](https://arxiv.org/abs/2601.06112)); mocked responses are "perfect" where real ones are not ([Tian Pan](https://tianpan.co/blog/2026-04-15-the-integration-test-mirage)) | A case declares faults (a tool's Nth call times out, is rate-limited or errors) injected when recording and on every replay, with what the agent must do next: `retry`, `report` or `hand_off` | [test_faults.py](tests/test_faults.py), two cases in [examples/cases-extra](examples/cases-extra) |
 | Agents that hold a conversation cannot be gated on single messages | On tau-bench, where a simulated customer converses with the agent, gpt-4o solved a retail task in all 8 of 8 tries less than 25% of the time ([arXiv 2406.12045](https://arxiv.org/abs/2406.12045)) | A recording holds several user turns, replayed in order; rules cover the whole conversation, a call matches only in its own user turn, and the diagram marks where the user spoke | [test_conversations.py](tests/test_conversations.py), two cases in [examples/cases-extra](examples/cases-extra) |
+| Fork pull requests and code-only changes either spend model tokens or get no check at all | "Every agent run (and especially when running tests in CI/CD) adds token cost, nondeterminism" ([Ask HN](https://news.ycombinator.com/item?id=46497490)); forks get no secrets, so the gate used to answer them "maintainer run needed" | `--tier cassette` plays the recorded model answers too, at $0 with no key, and refuses (inconclusive) wherever the prompt, tools or model changed | [test_cassette.py](tests/test_cassette.py) |
+| Accepting an intended route change means deleting and re-recording files by hand | Golden files are rewritten only on purpose and fail with a diff otherwise ([Daatan/retro #1103](https://github.com/Daatan/retro/pull/1103)); stale cassettes are deleted and re-recorded ([LangChain](https://docs.langchain.com/oss/langchain/test/integration-testing)) | `tg approve` and a `/tg approve` pull-request workflow re-record the cases and commit them with the route changes in the message, for review | [test_approve.py](tests/test_approve.py) |
 | A broken harness is reported as a regression | A parse error in the grader counted as a failing case ([MIRA #4375](https://github.com/Mikecranesync/MIRA/issues/4375)) | "Could not run" (exit 2: no key, no cases, an agent that will not load, tg that will not install) is never reported as drift | [test_action.py](tests/test_action.py), [test_cli.py](tests/test_cli.py) |
 
 ### Not solved yet
@@ -161,7 +163,8 @@ Keys come only from the environment; nothing reads or writes a key file, and no 
 | Command | Flags |
 |---|---|
 | `tg serve` | `--cases DIR` (default `cases`), `--report-dir DIR` (`tg-report`), `--rules FILE`, `--agent MODULE`, `--host` (`127.0.0.1`), `--port` (`8070`), `--workers` (5); `--public` (or `PUBLIC_MODE=1`) and `--root DIR` (`.`, the folder with the bundled recordings) for the hosted try-it |
-| `tg check` | `--cases`, `--rules`, `--agent`, `--case NAME` (repeatable), `--report-dir` (`tg-report`), `--alpha` (0.01), `--workers`, `--comment`. Exit 0 passed, 1 failed, 2 could not run, 3 inconclusive |
+| `tg check` | `--cases`, `--rules`, `--agent`, `--case NAME` (repeatable), `--report-dir` (`tg-report`), `--alpha` (0.01), `--workers`, `--comment`, `--tier live\|cassette`, `--junit FILE`, `--from-runs DIR`. Exit 0 passed, 1 failed, 2 could not run, 3 inconclusive |
+| `tg approve` | `--case NAME` (repeatable) or `--failing`, `--cases`, `--agent`, `--rules`, `--from-runs DIR`, `--message-file`: re-record (or promote runs) and write the commit message |
 | `tg init` | `--dir`, `--cases`, `--rules`, `--workflow`, `--agent`, `--model`, `--action` |
 | `tg flaky` | `--report-dir` (`tg-report`), `--window` (5 checks), `--json`: the flaky-case report, with no replays |
 | `tg replay-pages` | `--out` (`_site`), `--root` (`.`): the static site of recorded runs that GitHub Pages serves, drawn by the same code as `tg serve` from `results/`, `replay/data/` and `examples/reports/`; no model is called |
@@ -212,6 +215,8 @@ ssh -L 8070:127.0.0.1:8070 user@host
 | `artifact-name` | Name of the uploaded report | `trajectory-gate-report` |
 | `history` | Carry `history.jsonl` between runs in the Actions cache, so the flaky-case report compares recent checks; a pull request starts from its base branch's history | `true` |
 | `inconclusive` | What an inconclusive verdict does to the job: `warn` passes it with a warning, `fail` fails it | `warn` |
+| `tier` | `cassette`: the model's recorded answers too, no key, no cost; a case whose prompt, tools or model changed is inconclusive. Not in v1.0.0: `@main` | empty (live) |
+| `junit` | Also write JUnit XML to this path. Not in v1.0.0: `@main` | empty |
 | `from-runs` | Judge the runs in this folder (from `tg run-cli` or `tg import`) instead of replaying the agent. Not in v1.0.0: use `@main` until `v1` moves | empty |
 
 Outputs: `passed`, `verdict` (`passed`, `failed`, `inconclusive` or `not-run`), `exit-code` (0 passed, 1 the gate failed, 2 the check could not run, 3 inconclusive) and `report-path`. A failure to install or start tg is reported as "could not run", never as drift.
@@ -228,6 +233,34 @@ docker run --rm -v "$PWD:/work" -w /work -e ANTHROPIC_API_KEY trajectory-gate:de
 ```
 
 For your own agent, build an image `FROM trajectory-gate:dev` and add its dependencies with `RUN uv pip install --python /app/.venv/bin/python <packages>`. The exit code is the verdict, as above.
+
+## Approve new routes from the pull request
+
+When a change is meant to move a route, the recordings have to change with it, and that is where golden-trace suites die. `tg approve` re-records the cases and writes a commit message that says how each route changed:
+
+```
+tg approve --agent my_agent.gate --cases cases --case refund-over-limit      # named cases
+tg approve --agent my_agent.gate --cases cases --failing                     # every case the check fails
+tg approve --cases agent-cases --from-runs runs-pr --failing                 # runs made elsewhere: promote their most common route
+```
+
+```text
+chore(cases): approve the new route of refund-over-limit
+
+refund-over-limit
+  was: lookup_order -> check_policy -> request_approval
+  now: lookup_order -> issue_refund
+```
+
+[examples/github/trajectory-gate-approve.yml](examples/github/trajectory-gate-approve.yml) does it from the pull request: comment `/tg approve case-a case-b` (or `/tg approve` for every failing case), or add the label `tg-approve`. It runs only for someone with write access (checked through the API, not the comment's association), only on branches of the same repository, checks out the commit that was on the branch when it was asked, reads the comment as case names only (anything else stops it, tested against `$(id)`, `;`, `*` and `--options`), commits the new recordings with that message and pushes without force (if the branch moved, the push fails and nothing is overwritten), then says so on the pull request. CI never rewrites a recording on its own. Needs trajectory-gate's main branch.
+
+## No model at all: the cassette tier
+
+`tg check --tier cassette` plays the model's recorded answers as well as the tools', so the check costs nothing and needs no key: what runs is the agent's own code (its loop, how it dispatches calls and reads results) against the approved recordings. That is valid only while what the model would be sent is unchanged, so each case first compares the system prompt's hash, the tool definitions' hashes, the model and its effort with the recording's; if any differs, the case is inconclusive, "needs a live run", never a pass. Each case plays once (it is deterministic) and any deviation fails. It fits pull requests that touch code only, and pull requests from forks, which get no secrets: [examples/github/trajectory-gate-forks.yml](examples/github/trajectory-gate-forks.yml) runs it there instead of "maintainer run needed". Checked on the four cases recorded with Claude Haiku 5.5, with no key: the same verdicts as the recorded live check of the unchanged agent (the policy-outage case fails, because its approved recording already breaks its rules), at $0. Needs an agent built on `ToolAgent`, and trajectory-gate's main branch.
+
+## JUnit XML
+
+`tg check --junit tg-report/junit.xml` (the Action: `junit: tg-report/junit.xml`) also writes the verdicts as JUnit XML for GitLab, Jenkins, Buildkite and CircleCI: each case a testcase, a failed case a `<failure>` with the reason and what moved, a case that could not be judged an `<error>`, and an inconclusive or quarantined case `<skipped>` with why; the verdict, model and alpha are suite properties.
 
 ## Reading a verdict
 
@@ -582,6 +615,7 @@ The design was reviewed against the state of the field in November 2026 before t
 | Recordings come from the agent's own loop, replayed with tools answered from the file | Also runs made elsewhere: coding-agent CLIs run on a fresh fixture copy each time (`tg run-cli`), imported, and judged with `--from-runs`; calls carry a subagent path | Claude Code's and Codex's tools run inside the CLI, so they cannot be answered from a recording; judging their runs keeps the rules, baselines and verdicts. |
 | `must_not_call` by tool name | Call patterns keyed on arguments in all three invariant lists, keyed order on the same resource, and rule packs | A destructive call is usually an ordinary tool with a dangerous argument (`Bash` with `rm -rf`); name-only rules could not express it. |
 | A baseline stores its model and warns on another | Also a migration mode: every case on both models, a paired per-case report, and bulk re-record and recalibrate on approval | Retirement dates force migrations, and per-case route changes are what aggregate scores hide. |
+| "Re-record the case" in the comment, by hand | `tg approve` and a `/tg approve` workflow commit the new recordings with the route diff; a cassette tier for forks and code-only pull requests; JUnit XML | Re-recording friction is what kills golden-trace suites, and a fork's pull request should get a real check without secrets. |
 | — | Budgets per case: ceilings per run, and rises judged on the median against the calibrated median and spread | The same route can cost twice as much or loop longer; the data was already recorded, and a rise inside the approved build's own spread is inconclusive rather than a false alarm. |
 | — | A hosted try-it (`tg serve` in public mode): the stand-in with no key, or the visitor's own key with an estimate, the spend as it runs and a cap | Geetam asked on 2026-11-30 for the projects to be usable live; a reviewer should see a check run without installing anything, and no visitor may spend his key. |
 

@@ -1,0 +1,132 @@
+# Approve new routes from the pull request: comment `/tg approve case-a case-b` (or `/tg approve`
+# for every failing case), or add the label `tg-approve`. The cases are re-recorded with your
+# agent on the pull request's branch, and the new recordings are committed to that branch with
+# the route changes in the commit message, for review like any other commit.
+#
+# Who and what: only someone with write access to this repository can trigger it, and only on
+# branches of this repository (a fork's author re-records locally and pushes). It checks out
+# the commit that was on the branch when it was asked, and pushes without force, so if the branch
+# has moved since, the push fails and nothing is overwritten. Commits pushed with the workflow's
+# token do not start other workflows: re-run the check, or push any commit, to see it pass.
+#
+# Uses trajectory-gate's main branch: tg approve is not in the v1.0.0 release.
+name: trajectory-gate-approve
+
+on:
+  issue_comment:
+    types: [created]
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: trajectory-gate-approve-${{ github.event.issue.number || github.event.pull_request.number }}
+
+jobs:
+  approve:
+    if: >-
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request && startsWith(github.event.comment.body, '/tg approve'))
+      || (github.event_name == 'pull_request' && github.event.label.name == 'tg-approve')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Only someone with write access may approve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TG_REPO: ${{ github.repository }}
+          TG_ACTOR: ${{ github.event.comment.user.login || github.event.sender.login }}
+        run: |
+          level=$(gh api "repos/$TG_REPO/collaborators/$TG_ACTOR/permission" --jq .permission)
+          case "$level" in
+            admin|maintain|write) echo "$TG_ACTOR has $level access" ;;
+            *) echo "::error::$TG_ACTOR has $level access; approving recordings needs write access"; exit 1 ;;
+          esac
+
+      - name: Only branches of this repository
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TG_REPO: ${{ github.repository }}
+          TG_PR: ${{ github.event.issue.number || github.event.pull_request.number }}
+        run: |
+          gh api "repos/$TG_REPO/pulls/$TG_PR" > pr.json
+          if [ "$(jq -r .head.repo.full_name pr.json)" != "$TG_REPO" ]; then
+            echo "::error::/tg approve works on branches of this repository only; the author of a fork re-records locally and pushes"
+            exit 1
+          fi
+          echo "ref=$(jq -r .head.ref pr.json)" >> "$GITHUB_OUTPUT"
+          echo "sha=$(jq -r .head.sha pr.json)" >> "$GITHUB_OUTPUT"
+          rm pr.json
+
+      - name: Check out the commit that was on the branch when it was asked
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.pr.outputs.sha }}
+
+      - name: Which cases
+        id: cases
+        env:
+          BODY: ${{ github.event.comment.body }}
+        run: |
+          set -f
+          words=$(printf '%s\n' "$BODY" | head -n 1 | sed -n 's|^/tg approve||p')
+          args=""
+          for w in $words; do
+            case "$w" in
+              failing|--failing) args="$args --failing" ;;
+              *)
+                if printf '%s' "$w" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$'; then
+                  args="$args --case $w"
+                else
+                  echo "::error::not a case name: $w"
+                  exit 1
+                fi ;;
+            esac
+          done
+          if [ -z "$args" ]; then args=" --failing"; fi
+          echo "args=$args" >> "$GITHUB_OUTPUT"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v10.4.0
+
+      - name: Re-record the cases
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          TG_ARGS: ${{ steps.cases.outputs.args }}
+        run: |
+          set -f
+          uv run --with git+https://github.com/gb369rtl/trajectory-gate@main tg approve \
+            --agent my_agent.gate --cases cases --rules trajectory-rules.yaml $TG_ARGS --message-file "$RUNNER_TEMP/approve-message.txt"
+
+      - name: Commit and push the new recordings
+        id: push
+        env:
+          TG_REF: ${{ steps.pr.outputs.ref }}
+        run: |
+          if [ ! -f "$RUNNER_TEMP/approve-message.txt" ]; then echo "nothing to approve"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add cases
+          git commit -F "$RUNNER_TEMP/approve-message.txt"
+          git push origin "HEAD:refs/heads/$TG_REF"
+          echo "pushed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Say so on the pull request
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TG_REPO: ${{ github.repository }}
+          TG_PR: ${{ github.event.issue.number || github.event.pull_request.number }}
+          TG_PUSHED: ${{ steps.push.outputs.pushed }}
+          TG_RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ "$TG_PUSHED" = "true" ]; then
+            { echo "Approved new recordings, committed to this branch for review:"; echo; echo '```text'; sed -n '3,200p' "$RUNNER_TEMP/approve-message.txt"; echo '```'; echo; echo "Re-run the trajectory check (commits pushed by this workflow do not start it)."; } > body.md
+          else
+            echo "Nothing was approved; [the run]($TG_RUN) says why." > body.md
+          fi
+          gh pr comment "$TG_PR" --repo "$TG_REPO" --body-file body.md
+          gh api -X DELETE "repos/$TG_REPO/issues/$TG_PR/labels/tg-approve" >/dev/null 2>&1 || true

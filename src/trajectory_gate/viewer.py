@@ -427,7 +427,7 @@ def meta_line(*items: str | None) -> str:
 def replays_text(record: dict[str, Any]) -> str:
     """'150 replays', or '80 replays (60 more not needed)' when escalation stopped early."""
     saved = record.get("runs_saved") or 0
-    word = "runs made elsewhere" if record.get("source") == "runs" else "replays"
+    word = {"runs": "runs made elsewhere", "cassette replays": "cassette replays (no model called)"}.get(record.get("source"), "replays")
     return f"{record['counts']['replays']} {word}" + (f" ({saved} more not needed: stopped once each verdict was settled)" if saved else "")
 
 
