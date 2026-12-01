@@ -210,7 +210,8 @@ def usage_record(run: Any, wall_ms: float, turns: list[Turn]) -> dict[str, Any]:
     if model_ms is None:
         model_ms = max(wall_ms - tool_ms, 0.0)
     return {"input_tokens": u.input_tokens, "output_tokens": u.output_tokens, "cache_read_input_tokens": u.cache_read_tokens,
-            "cost_usd": u.cost_usd, "model_turns": getattr(run, "turns_used", None), "model_latency_ms": round(model_ms, 1)}
+            **({"cache_creation_input_tokens": u.cache_write_tokens} if u.cache_write_tokens else {}), "cost_usd": u.cost_usd,
+            "model_turns": getattr(run, "turns_used", None), "model_latency_ms": round(model_ms, 1)}
 
 
 def record_case(agent: ToolAgent, case: str, input_text: str | list[str], live: ToolHost, *, frozen_now: str | None = None,

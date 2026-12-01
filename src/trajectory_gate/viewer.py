@@ -196,6 +196,15 @@ def _signal(x: float, y: float) -> str:
             f'<rect class="aspect" x="{x - 6}" y="{y - 38}" width="12" height="16"/></g>')
 
 
+def _name(call: dict[str, Any]) -> str:
+    """A station's label: a subagent's call is marked ↳ (its agent is in the title)."""
+    return ("↳" if call.get("agent") else "") + call["tool"]
+
+
+def _who(call: dict[str, Any]) -> str:
+    return f"in subagent {call['agent']}: " if call.get("agent") else ""
+
+
 def route_svg(case: dict[str, Any], *, ids: bool = True, only: int | None = None) -> str:
     """The approved line, then one line per distinct route the runs took, labelled with its runs.
 
@@ -220,8 +229,8 @@ def route_svg(case: dict[str, Any], *, ids: bool = True, only: int | None = None
     if stations:
         parts.append(f'<line class="line" x1="{X0}" y1="{y}" x2="{X0 + (len(stations) - 1) * COL}" y2="{y}"/>')
     for k, s in enumerate(stations):
-        parts.append(_station(X0 + k * COL, y, "hit", s["tool"], f"step {k + 1}{_in_turn(s, talk)}: {s['tool']} {args_text(s['arguments'])}", step=k,
-                              fault=_fault(s)))
+        parts.append(_station(X0 + k * COL, y, "hit", _name(s), f"step {k + 1}{_in_turn(s, talk)}: {_who(s)}{s['tool']} {args_text(s['arguments'])}",
+                              step=k, fault=_fault(s)))
     first = (case.get("divergence") or {}).get("route")
     for i, route in enumerate(routes, start=1):
         y = TOP + i * row
@@ -245,13 +254,14 @@ def route_svg(case: dict[str, Any], *, ids: bool = True, only: int | None = None
                 sy = y + 22
                 act = r["actual"]
                 parts.append(f'<path class="spur" d="M{x - 16} {y} L{x} {sy} L{x + 16} {y}"/>')
-                parts.append(_station(x, sy, "extra", "+" + act["tool"], f"{who}, extra call: {act['tool']} {args_text(act['arguments'])}", ident=ident))
+                parts.append(_station(x, sy, "extra", "+" + _name(act), f"{who}, extra call: {_who(act)}{act['tool']} {args_text(act['arguments'])}",
+                                      ident=ident))
                 continue
             exp, act = r["expected"], r["actual"]
             if kind == "missing":
                 parts.append(_station(x, y, "", "", f"{who}, step {step + 1} skipped: {exp['tool']}", step=step, ident=ident))
             elif kind == "args_differ":
-                parts.append(_station(x, y, "drift", act["tool"], f"{who}, step {step + 1}: " + "; ".join(r["reasons"]), step=step, ident=ident))
+                parts.append(_station(x, y, "drift", _name(act), f"{who}, step {step + 1}: {_who(act)}" + "; ".join(r["reasons"]), step=step, ident=ident))
             else:
                 parts.append(_station(x, y, "hit", "", f"{who}, step {step + 1}: {act['tool']} {args_text(act['arguments'])}", step=step, ident=ident,
                                       fault=_fault(act)))
@@ -417,7 +427,8 @@ def meta_line(*items: str | None) -> str:
 def replays_text(record: dict[str, Any]) -> str:
     """'150 replays', or '80 replays (60 more not needed)' when escalation stopped early."""
     saved = record.get("runs_saved") or 0
-    return f"{record['counts']['replays']} replays" + (f" ({saved} more not needed: stopped once each verdict was settled)" if saved else "")
+    word = "runs made elsewhere" if record.get("source") == "runs" else "replays"
+    return f"{record['counts']['replays']} {word}" + (f" ({saved} more not needed: stopped once each verdict was settled)" if saved else "")
 
 
 def model_text(record: dict[str, Any]) -> str:

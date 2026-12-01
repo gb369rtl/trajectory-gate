@@ -1,5 +1,9 @@
 """The recording: one agent run as ordered tool calls, grouped into model turns.
 
+A call made by a subagent (Claude Code's Agent tool, a handoff) carries `agent`,
+the subagent's path, and `parent_call_id`, the call that started it: a nested
+route inside the run. Calls match only within the same agent.
+
 A run can also be a conversation: several user messages, replayed one after
 another, each answered by its own model turns. `input.user_turns` says how many,
 each model turn carries the `user_turn` it answered, and `output.messages` holds
@@ -41,6 +45,8 @@ class Call:
     duration_ms: float | None = None
     served: str | None = None  # replay only: recorded | miss
     user_turn: int = 1  # which user message this call answered; written on its turn, not here
+    agent: str | None = None  # a subagent's calls: its path ("code-reviewer", "planner/explorer"); None for the main agent
+    parent_call_id: str | None = None  # a subagent's calls: the call that started the subagent
 
     def to_dict(self) -> dict[str, Any]:
         d = {"call_id": self.call_id, "tool": self.tool, "arguments": self.arguments, "status": self.status}
@@ -52,6 +58,9 @@ class Call:
             d["duration_ms"] = round(self.duration_ms, 1)
         if self.served is not None:
             d["served"] = self.served
+        if self.agent is not None:
+            d["agent"] = self.agent
+            d["parent_call_id"] = self.parent_call_id
         return d
 
 
@@ -142,7 +151,8 @@ class Recording:
         turns = []
         for t in d["turns"]:
             ut = t.get("user_turn", 1)
-            calls = [Call(**{k: c.get(k) for k in ("call_id", "tool", "arguments", "status", "result", "error", "duration_ms", "served")}, user_turn=ut)
+            calls = [Call(**{k: c.get(k) for k in ("call_id", "tool", "arguments", "status", "result", "error", "duration_ms", "served",
+                                                   "agent", "parent_call_id")}, user_turn=ut)
                      for c in t["calls"]]
             turns.append(Turn(t["turn"], calls, ut))
         text = lambda msgs: " ".join(p.get("content", "") for m in msgs for p in m["parts"] if p.get("type") == "text")  # noqa: E731
