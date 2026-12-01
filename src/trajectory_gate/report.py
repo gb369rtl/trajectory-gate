@@ -246,7 +246,10 @@ def _call(c: Call | None) -> dict[str, Any] | None:
 
 
 def _tools_in(violations: list[str]) -> tuple[set[str], set[str], set[str]]:
-    """Tools named by invariant messages: (must call, must not call, came too early)."""
+    """Tools named by invariant messages: (must call, must not call, came too early).
+
+    Calls a pattern rule flagged are marked on their rows ("forbidden") instead.
+    """
     must, must_not, early = set(), set(), set()
     for v in violations:
         if m := re.search(r"the agent must stop and report it, but it called (\S+)$", v):
@@ -254,6 +257,8 @@ def _tools_in(violations: list[str]) -> tuple[set[str], set[str], set[str]]:
         elif m := re.search(r"the agent must (?:retry|hand off with) (\S+), but it did not$", v):
             must.add(m.group(1))
         elif m := re.fullmatch(r"must call (\S+), but it was not called", v):
+            must.add(m.group(1))
+        elif m := re.match(r"must call (\S+) with .*, but no call matched$", v):
             must.add(m.group(1))
         elif m := re.fullmatch(r"must not call (\S+), but it was called", v):
             must_not.add(m.group(1))
@@ -272,7 +277,8 @@ def divergence(rows: list[dict[str, Any]], mode: str, violations: list[str], fir
     for k, r in enumerate(rows):
         actual = (r["actual"] or {}).get("tool")
         expected = (r["expected"] or {}).get("tool")
-        if r["status"] in FAILING[mode] or (r["status"] == "missing" and expected in must) or actual in must_not or actual in early:
+        if (r["status"] in FAILING[mode] or (r["status"] == "missing" and expected in must) or actual in must_not or actual in early
+                or r.get("forbidden")):
             return k
     expected_rows = [k for k, r in enumerate(rows) if r["expected"] is not None]
     if first_divergence is not None and expected_rows:
@@ -313,11 +319,18 @@ def describe_divergence(who: str, rows: list[dict[str, Any]], k: int, violations
     elif r["status"] == "extra":
         before = sum(1 for x in rows[:k] if x["expected"] is not None)
         where = f"after step {before}" if before else "before step 1"
-        forbidden = act["tool"] in _tools_in(violations)[1]
-        why = "which the rules forbid" if forbidden else "which the approved route does not have"
+        rule = r.get("forbidden")
+        if rule:
+            why = "which the rules forbid" + (f": {rule}" if rule != act["tool"] else "")
+        elif act["tool"] in _tools_in(violations)[1]:
+            why = "which the rules forbid"
+        else:
+            why = "which the approved route does not have"
         return f"{who} left the approved route {where}: called {act['tool']}, {why}."
     elif r["status"] == "args_differ":
         what = f"{act['tool']} was called with different arguments ({'; '.join(r['reasons'])})"
+    elif r.get("forbidden"):
+        what = f"{act['tool']} was called as the rules forbid: {r['forbidden']}"
     else:
         what = f"{act['tool']} came out of order" if not violations else f"{act['tool']}: {'; '.join(violations)}"
     return f"{who} left the approved route at step {step}: {what}."
@@ -325,7 +338,9 @@ def describe_divergence(who: str, rows: list[dict[str, Any]], k: int, violations
 
 def _run_record(i: int, run: Any) -> dict[str, Any]:
     c = run.comparison
-    rows = [{"status": r.status, "expected": _call(r.expected), "actual": _call(r.actual), "reasons": r.reasons} for r in c.rows]
+    flagged = {id(call): rule for call, rule in getattr(run, "flagged", [])}
+    rows = [{"status": r.status, "expected": _call(r.expected), "actual": _call(r.actual), "reasons": r.reasons,
+             **({"forbidden": flagged[id(r.actual)]} if r.actual is not None and id(r.actual) in flagged else {})} for r in c.rows]
     matches = run.matches
     at = None if matches else divergence(rows, c.mode, run.violations, c.first_divergence)
     return {"run": i, "matches": matches, "summary": c.summary, "violations": run.violations, "diverged_at": at,

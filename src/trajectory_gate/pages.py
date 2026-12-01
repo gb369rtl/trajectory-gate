@@ -393,12 +393,19 @@ def _rules_dl(v: View, case: str, rules: Rules | None, rules_error: str | None) 
     if own.exists():
         sources.append(str(own))
     rows = [("Compare", f"<span class='mono'>{esc(rules.compare)}</span>: {esc(COMPARE_TEXT[rules.compare])}")]
-    if rules.must_call:
-        rows.append(("Must call", ", ".join(f"<span class='mono'>{esc(t)}</span>" for t in rules.must_call)))
-    if rules.must_not_call:
-        rows.append(("Must not call", ", ".join(f"<span class='mono'>{esc(t)}</span>" for t in rules.must_not_call)))
-    if rules.order:
-        rows.append(("Order", "; ".join(f"<span class='mono'>{esc(a)}</span> before <span class='mono'>{esc(b)}</span>" for a, b in rules.order)))
+    if rules.packs:
+        rows.append(("Packs", ", ".join(f"<span class='mono'>{esc(p if isinstance(p, str) else args_text(p))}</span>" for p in rules.packs)))
+    patterns = lambda items: "<br>".join(f"<span class='mono'>{esc(p.describe())}</span>" for p in items)  # noqa: E731
+    if rules._must_call:
+        rows.append(("Must call", patterns(rules._must_call)))
+    if rules._must_not_call:
+        rows.append(("Must not call", patterns(rules._must_not_call)))
+    if rules._order:
+        rows.append(("Order", "<br>".join(
+            f"<span class='mono'>{esc(o[0])}</span> before <span class='mono'>{esc(o[1])}</span>" if isinstance(o, tuple) else
+            f"<span class='mono'>{esc(o.before.describe(why=False))}</span> before each <span class='mono'>{esc(o.after.describe(why=False))}</span>"
+            + (f" with the same <span class='mono'>{esc(o.same[0])}</span>" if o.same else "") + (f" ({esc(o.why)})" if o.why else "")
+            for o in rules._order)))
     if rules.arguments:
         rows.append(("Arguments", "<br>".join(f"<span class='mono'>{esc(k)}</span>: {esc(r if isinstance(r, str) else args_text(r))}" for k, r in rules.arguments.items())))
     if rules.faults:

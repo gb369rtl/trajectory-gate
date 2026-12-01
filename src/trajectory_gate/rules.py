@@ -25,6 +25,10 @@ A rules file can set a budget (`budget:`, see budget.py): ceilings and allowed
 rises for tokens, model turns, tool calls, model time and cost per run. A
 case's budget is merged with the suite's metric by metric.
 
+`must_call`, `must_not_call` and `order` also take call patterns keyed on
+arguments (policy.py), such as {tool: Bash, args: {command: {regex: "rm -rf"}}},
+and `packs:` adds ready-made ones by name (packs.py).
+
 A case's own file can also declare tool faults to inject (`faults:`, see
 faults.py) with what the agent must do after each; like the baseline, faults
 belong to one case.
@@ -47,12 +51,16 @@ from .budget import BudgetError, Limit
 from .budget import parse as parse_budget
 from .compare import MODES, ArgMatcher, Comparison, compare
 from .faults import Fault, FaultError
+from .packs import PackError
+from .packs import expand as expand_packs
+from .policy import Found, KeyedOrder, Pattern, PolicyError, parse_order, parse_pattern
+from .policy import check as check_calls
 from .faults import parse as parse_faults
 from .faults import violations as fault_violations
 from .recording import Call, Recording
 
 FORMAT = "trajectory-rules/v1"
-KEYS = {"rules", "compare", "order", "must_call", "must_not_call", "arguments", "verdict", "baseline", "faults", "budget"}
+KEYS = {"rules", "compare", "order", "must_call", "must_not_call", "arguments", "verdict", "baseline", "faults", "budget", "packs"}
 SIMPLE_RULES = {"exact", "ignore", "unordered_list"}
 MAPPING_RULES = {"regex", "type", "approx", "ref"}
 TYPES = {"int", "number", "string", "bool", "datetime", "list", "object"}
@@ -66,9 +74,9 @@ class RulesError(ValueError):
 @dataclass
 class Rules:
     compare: str = "superset"
-    order: list[tuple[str, str]] = field(default_factory=list)
-    must_call: list[str] = field(default_factory=list)
-    must_not_call: list[str] = field(default_factory=list)
+    order: list[Any] = field(default_factory=list)  # [before, after] pairs, or keyed entries {before, after, same, why}
+    must_call: list[Any] = field(default_factory=list)  # tool names, or call patterns {tool, args, why}
+    must_not_call: list[Any] = field(default_factory=list)
     arguments: dict[str, Any] = field(default_factory=dict)
     verdict: dict[str, Any] = field(default_factory=dict)
     baseline: dict[str, Any] | None = None
@@ -76,6 +84,16 @@ class Rules:
     faults_raw: list[dict[str, Any]] = field(default_factory=list, repr=False)
     budget: list[Limit] = field(default_factory=list)
     budget_raw: dict[str, Any] = field(default_factory=dict, repr=False)
+    packs: list[Any] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        """Read the invariants, with the packs' added, into patterns once; raises PolicyError or PackError."""
+        # Plain pairs read as tuples, as they always have; keyed entries stay mappings.
+        self.order = [tuple(x) if isinstance(x, list | tuple) else x for x in self.order]
+        added = expand_packs(self.packs or None)
+        self._must_call: list[Pattern] = [parse_pattern(x) for x in [*self.must_call, *added.get("must_call", [])]]
+        self._must_not_call: list[Pattern] = [parse_pattern(x) for x in [*self.must_not_call, *added.get("must_not_call", [])]]
+        self._order: list[tuple[str, str] | KeyedOrder] = [parse_order(x) for x in [*self.order, *added.get("order", [])]]
 
     @classmethod
     def from_dict(cls, d: dict[str, Any] | None) -> Rules:
@@ -93,9 +111,10 @@ class Rules:
         quarantine = (d.get("verdict") or {}).get("quarantine")
         if quarantine is not None and (not isinstance(quarantine, str) or not quarantine.strip()):
             raise RulesError("verdict.quarantine is the reason the case is out of the gate, as text")
-        order = [tuple(pair) for pair in d.get("order") or []]
-        if any(len(p) != 2 for p in order):
-            raise RulesError("each order entry is [before, after]")
+        order = list(d.get("order") or [])
+        if not isinstance(d.get("must_call") or [], list) or not isinstance(d.get("must_not_call") or [], list) or not isinstance(
+                d.get("packs") or [], list):
+            raise RulesError("must_call, must_not_call and packs are lists")
         try:
             faults = parse_faults(d.get("faults"))
         except FaultError as exc:
@@ -104,9 +123,12 @@ class Rules:
             limits = parse_budget(d.get("budget"))
         except BudgetError as exc:
             raise RulesError(str(exc)) from None
-        return cls(mode, order, list(d.get("must_call") or []), list(d.get("must_not_call") or []),
-                   dict(d.get("arguments") or {}), dict(d.get("verdict") or {}), d.get("baseline"), faults, list(d.get("faults") or []),
-                   limits, dict(d.get("budget") or {}))
+        try:
+            return cls(mode, order, list(d.get("must_call") or []), list(d.get("must_not_call") or []),
+                       dict(d.get("arguments") or {}), dict(d.get("verdict") or {}), d.get("baseline"), faults, list(d.get("faults") or []),
+                       limits, dict(d.get("budget") or {}), list(d.get("packs") or []))
+        except (PolicyError, PackError) as exc:
+            raise RulesError(str(exc)) from None
 
     @classmethod
     def load(cls, path: Path) -> Rules:
@@ -125,8 +147,10 @@ class Rules:
 
     def to_dict(self) -> dict[str, Any]:
         d: dict[str, Any] = {"rules": FORMAT, "compare": self.compare}
+        if self.packs:
+            d["packs"] = self.packs
         if self.order:
-            d["order"] = [list(p) for p in self.order]
+            d["order"] = [p if isinstance(p, dict) else list(p) for p in self.order]
         for key in ("must_call", "must_not_call"):
             if getattr(self, key):
                 d[key] = getattr(self, key)
@@ -171,21 +195,15 @@ class Rules:
         return match
 
     # ---- invariants -----------------------------------------------------
+    def check(self, run: Recording) -> Found:
+        """What the run broke, with the calls that broke it: invariants, call patterns, packs and faults."""
+        found = check_calls(run.calls, run.environment or {}, must_call=self._must_call, must_not_call=self._must_not_call,
+                            order=self._order)
+        found.messages += fault_violations(self.faults, run)
+        return found
+
     def violations(self, run: Recording) -> list[str]:
-        tools = run.tool_sequence
-        found = []
-        for t in self.must_call:
-            if t not in tools:
-                found.append(f"must call {t}, but it was not called")
-        for t in self.must_not_call:
-            if t in tools:
-                found.append(f"must not call {t}, but it was called")
-        for before, after in self.order:
-            if after in tools:
-                first_after = tools.index(after)
-                if before not in tools[:first_after]:
-                    found.append(f"{before} must come before {after}")
-        return found + fault_violations(self.faults, run)
+        return self.check(run).messages
 
 
 def rules_path(recording_path: Path) -> Path:
@@ -219,7 +237,7 @@ def load_suite(path: Path) -> dict[str, Any]:
     return data
 
 
-LIST_KEYS = ("must_call", "must_not_call", "order")
+LIST_KEYS = ("must_call", "must_not_call", "order", "packs")
 MAP_KEYS = ("arguments", "verdict", "budget")
 
 
@@ -332,6 +350,7 @@ class CaseRun:
 
     comparison: Comparison
     violations: list[str]
+    flagged: list[tuple[Call, str]] = field(default_factory=list)  # calls that broke a rule, and the rule
 
     @property
     def matches(self) -> bool:
@@ -339,4 +358,5 @@ class CaseRun:
 
 
 def judge(approved: Recording, replayed: Recording, rules: Rules) -> CaseRun:
-    return CaseRun(compare(approved, replayed, rules.compare, rules.matcher()), rules.violations(replayed))
+    found = rules.check(replayed)
+    return CaseRun(compare(approved, replayed, rules.compare, rules.matcher()), found.messages, found.flagged)

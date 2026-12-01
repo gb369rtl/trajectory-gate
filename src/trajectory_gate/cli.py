@@ -7,6 +7,7 @@
     tg calibrate  --cases cases/ --runs 30 measure each case's natural deviation rate on this build
     tg preflight  --cases cases/           compare the tools now with the tools recorded
     tg flaky      --report-dir tg-report   the cases that make the gate noisy, from the last checks
+    tg packs      [NAME --param k=a,b]     the ready-made rule packs, or one written out as a rules file
     tg import-otel trace.jsonl --case NAME --cases cases/   turn a trace into a case
     tg serve      --cases cases/           browse recordings and the last check, run it, on http://127.0.0.1:8070/
                   [--public]               the hosted try-it for visitors (PUBLIC_MODE=1): the stand-in or their own key
@@ -260,6 +261,34 @@ def cmd_flaky(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_packs(args: argparse.Namespace) -> int:
+    import yaml
+
+    from .packs import PACKS, PackError, as_rules
+
+    if not args.name:
+        print("Rule packs, used as packs: [name] or packs: [{name: {parameter: [values]}}] in a rules file:\n")
+        for name, (_, params, about) in PACKS.items():
+            takes = f" (parameters: {', '.join(sorted(params))})" if params else ""
+            print(f"  {name:<14} {about}{takes}")
+        print("\ntg packs <name> prints one as a rules file of its own.")
+        return 0
+    params: dict[str, list[str]] = {}
+    for item in args.param or []:
+        key, sep, value = item.partition("=")
+        if not sep or not key:
+            raise Unready(f"--param takes name=value[,value...], not {item!r}")
+        params[key] = [v for v in value.split(",") if v]
+    try:
+        rules = as_rules(args.name, params)
+        Rules.from_dict(rules)
+    except (PackError, RulesError) as exc:
+        raise Unready(str(exc)) from None
+    print(f"# The {args.name} pack, written out: use it as packs: [{args.name}] or copy and edit these rules.")
+    print(yaml.safe_dump(rules, sort_keys=False, allow_unicode=True, width=110, default_flow_style=None), end="")
+    return 0
+
+
 def cmd_serve(args: argparse.Namespace) -> int:
     if args.public or os.environ.get("PUBLIC_MODE") == "1":
         from . import public
@@ -367,6 +396,10 @@ def main(argv: list[str] | None = None) -> int:
     fl.add_argument("--window", type=int, default=5, help="how many recent checks of the same agent and model to look back over")
     fl.add_argument("--json", action="store_true")
     fl.set_defaults(func=cmd_flaky)
+    pk = sub.add_parser("packs", help="list the ready-made rule packs, or print one as a rules file")
+    pk.add_argument("name", nargs="?", help="the pack to print")
+    pk.add_argument("--param", action="append", help="a pack parameter as name=value[,value...], e.g. skills=release-notes")
+    pk.set_defaults(func=cmd_packs)
     rp = sub.add_parser("replay-pages", help="build the static site of recorded runs (for GitHub Pages) from the records in this repository")
     rp.add_argument("--out", default="_site", help="folder for the site (replaced if it holds an earlier one)")
     rp.add_argument("--root", default=".", help="the repository's root, which holds results/, examples/ and replay/data/")
