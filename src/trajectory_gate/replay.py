@@ -26,7 +26,7 @@ from collections.abc import Iterable
 from typing import Any
 
 from .faults import Fault, FaultPlan
-from .harness import AgentRun, ToolAgent, play
+from .harness import AgentRun, ToolAgent, timed_play, usage_record
 from .recording import Call, Recording, Turn, as_plain, now_iso
 
 MISS_MESSAGE = "trajectory-gate replay: this call is not in the approved recording, so it has no recorded result"
@@ -105,7 +105,7 @@ def replay(agent: ToolAgent, recording: Recording, *, ignored: dict[str, set[str
            faults: list[Fault] | None = None) -> tuple[Recording, AgentRun, Replayer]:
     """Run `agent` on the recording's input (every user turn, in order) with tools served from the recording."""
     replayer = Replayer(recording, ignored, faults)
-    run = play(agent, recording.inputs, replayer)
+    run, wall_ms = timed_play(agent, recording.inputs, replayer)
     meta, model, tools = agent.describe()
     model = {**model, "response_model": getattr(run, "response_model", None)}
     result = Recording(
@@ -114,7 +114,6 @@ def replay(agent: ToolAgent, recording: Recording, *, ignored: dict[str, set[str
         output_text=run.output_text, finish_reason=run.finish_reason,
         source={"kind": "replay", "recorded_at": now_iso(), "recorder": "trajectory-gate/0.1", "repeat": repeat},
         environment=recording.environment,
-        usage={"input_tokens": run.usage.input_tokens, "output_tokens": run.usage.output_tokens,
-               "cache_read_input_tokens": run.usage.cache_read_tokens, "cost_usd": run.usage.cost_usd},
+        usage=usage_record(run, wall_ms, replayer.turns),
     )
     return result, run, replayer

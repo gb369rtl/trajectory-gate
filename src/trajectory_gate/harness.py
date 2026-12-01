@@ -96,6 +96,7 @@ class AgentRun:
     response_model: str | None = None  # the model the provider says served the last turn (gen_ai.response.model)
     messages: list[Any] | None = None  # the conversation so far, to continue it with the next user message
     replies: list[str] = field(default_factory=list)  # in a conversation, the answer to each user turn
+    latency_ms: float | None = None  # the model's own time, summed over its turns; None if the agent does not say
 
 
 @dataclass
@@ -117,20 +118,22 @@ class ToolAgent:
         messages: list[Any] = [*(history or []), UserMessage(input_text)]
         usage = Usage(cost_usd=0.0, cost_source="price_table")
         served = None
+        model_ms = 0.0
         for turn in range(1, self.max_turns + 1):
             resp = self.llm.complete(system=self.system_prompt, messages=messages, tools=self.tool_specs, effort=self.effort, max_tokens=4000)
             usage = usage + resp.usage
             served = resp.model or served
+            model_ms += resp.latency_ms or 0.0
             messages.append(resp.message)
             if not resp.tool_calls:
-                return AgentRun(resp.text, resp.stop, usage, turn, served, messages)
+                return AgentRun(resp.text, resp.stop, usage, turn, served, messages, latency_ms=model_ms)
             tools.begin_turn()
             results = []
             for c in resp.tool_calls:
                 ok, value = tools.call(c.id, c.name, dict(c.arguments))
                 results.append(ToolResult(c.id, c.name, value if isinstance(value, str) else _json(value), not ok))
             messages.append(ToolResultsMessage(tuple(results)))
-        return AgentRun("", "max_turns", usage, self.max_turns, served, messages)
+        return AgentRun("", "max_turns", usage, self.max_turns, served, messages, latency_ms=model_ms)
 
     def describe(self) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
         """The agent, model and tool sections of a recording."""
@@ -183,8 +186,31 @@ def play(agent: Any, inputs: list[str], tools: ToolHost) -> AgentRun:
     for r in runs[1:]:
         usage = usage + r.usage
     last = runs[-1]
+    ms = [getattr(r, "latency_ms", None) for r in runs]
     return AgentRun(last.output_text, last.finish_reason, usage, sum(r.turns_used for r in runs), last.response_model,
-                    last.messages, [r.output_text for r in runs])
+                    last.messages, [r.output_text for r in runs], None if any(m is None for m in ms) else sum(ms))
+
+
+def timed_play(agent: Any, inputs: list[str], tools: Any) -> tuple[AgentRun, float]:
+    """play(), and the run's wall time in ms."""
+    t0 = time.perf_counter()
+    run = play(agent, inputs, tools)
+    return run, (time.perf_counter() - t0) * 1000
+
+
+def usage_record(run: Any, wall_ms: float, turns: list[Turn]) -> dict[str, Any]:
+    """A run's usage as a recording keeps it: tokens and cost, model turns, and the model's own time.
+
+    Model time is what the agent reports (ToolAgent sums its model calls); for an agent that
+    does not report it, the run's wall time less the time its tools took.
+    """
+    u = run.usage
+    tool_ms = sum(c.duration_ms or 0.0 for t in turns for c in t.calls)
+    model_ms = getattr(run, "latency_ms", None)
+    if model_ms is None:
+        model_ms = max(wall_ms - tool_ms, 0.0)
+    return {"input_tokens": u.input_tokens, "output_tokens": u.output_tokens, "cache_read_input_tokens": u.cache_read_tokens,
+            "cost_usd": u.cost_usd, "model_turns": getattr(run, "turns_used", None), "model_latency_ms": round(model_ms, 1)}
 
 
 def record_case(agent: ToolAgent, case: str, input_text: str | list[str], live: ToolHost, *, frozen_now: str | None = None,
@@ -196,7 +222,7 @@ def record_case(agent: ToolAgent, case: str, input_text: str | list[str], live: 
     """
     inputs = [input_text] if isinstance(input_text, str) else list(input_text)
     recorder = Recorder(live, faults)
-    run = play(agent, inputs, recorder)
+    run, wall_ms = timed_play(agent, inputs, recorder)
     meta, model, tools = agent.describe()
     model = {**model, "response_model": getattr(run, "response_model", None)}
     return Recording(
@@ -205,6 +231,5 @@ def record_case(agent: ToolAgent, case: str, input_text: str | list[str], live: 
         output_text=run.output_text, finish_reason=run.finish_reason,
         source={"kind": "live", "recorded_at": now_iso(), "recorder": "trajectory-gate/0.1"},
         environment={"frozen_now": frozen_now},
-        usage={"input_tokens": run.usage.input_tokens, "output_tokens": run.usage.output_tokens,
-               "cache_read_input_tokens": run.usage.cache_read_tokens, "cost_usd": run.usage.cost_usd},
+        usage=usage_record(run, wall_ms, recorder.turns),
     )

@@ -105,12 +105,38 @@ def _result_word(v: CaseVerdict) -> str:
 
 
 def rule_kind(v: CaseVerdict) -> str:
-    """What decided the case: an invariant, the baseline test, or the plain sequence comparison."""
+    """What decided the case: an invariant, a budget, the baseline test, or the plain sequence comparison."""
     if v.violations:
         return "invariant"
+    over = any(b["status"] == "fail" for b in v.budget)
+    undecided = v.status == "inconclusive" and any(b["status"] == "inconclusive" for b in v.budget)
     if v.p_value is None:
-        return "sequence"
-    return "baseline test" if v.baseline is not None else "no baseline"
+        return "budget" if over or undecided else "sequence"
+    kind = "baseline test" if v.baseline is not None else "no baseline"
+    return f"{kind}, budget" if over else kind
+
+
+BUDGET_WORD = {"pass": "■ within", "fail": "□ over", "inconclusive": "◧ undecided", "unknown": "– not known"}
+
+
+def budget_lines(result: SuiteResult) -> list[str]:
+    """The budgets in the comment: one line when all are within, else a table of those that are not."""
+    rows = [(v, b) for v in result.verdicts for b in v.budget]
+    if not rows:
+        return []
+    cases = len({v.case for v, _ in rows})
+    on = f"on {cases} case" + ("s" if cases != 1 else "")
+    bad = [(v, b) for v, b in rows if b["status"] != "pass"]
+    if not bad:
+        return ["", f"All {len(rows)} budget checks {on} are within their limits."]
+    counts = Counter(b["status"] for _, b in bad)
+    said = ", ".join(f"{n} {w}" for w, n in (("over", counts["fail"]), ("undecided", counts["inconclusive"]), ("not known", counts["unknown"])) if n)
+    lines = ["", f"**Budgets**: {said}, of {len(rows)} budget checks {on}.", "",
+             "| Case | Budget | Limit | This check | Reference | Result |", "|---|---|---|---|---|---|"]
+    order = {"fail": 0, "inconclusive": 1, "unknown": 2}
+    for v, b in sorted(bad, key=lambda vb: (order[vb[1]["status"]], vb[0].case)):
+        lines.append(f"| {v.case} | {b['metric']} | {b['limit_text']} | {b['observed']} | {b['reference_text']} | {BUDGET_WORD[b['status']]} |")
+    return lines
 
 
 def comment(result: SuiteResult, *, rerecord: str = "uv run tg record --case <case>", details_url: str | None = None,
@@ -124,7 +150,9 @@ def comment(result: SuiteResult, *, rerecord: str = "uv run tg record --case <ca
         lines += ["> [!NOTE]", f"> Trajectory check passed: {total} of {total} cases follow their approved routes.{aside}"]
     elif result.verdict == "failed":
         also = f" {len(undecided)} more could not be told apart from their baselines." if undecided else ""
-        lines += ["> [!CAUTION]", f"> Trajectory check failed: {len(failed)} of {total} cases drifted.{also}{aside}"]
+        over = sum(1 for v in failed if any(b["status"] == "fail" for b in v.budget))
+        what = "drifted" if not over else f"failed ({over} over budget)"
+        lines += ["> [!CAUTION]", f"> Trajectory check failed: {len(failed)} of {total} cases {what}.{also}{aside}"]
     else:
         lines += ["> [!WARNING]", f"> Trajectory check inconclusive: no case drifted, but {len(undecided)} of {total} could not be told "
                   f"apart from their baselines with the runs allowed. This does not block the merge by itself.{aside}"]
@@ -133,6 +161,7 @@ def comment(result: SuiteResult, *, rerecord: str = "uv run tg record --case <ca
     for v in sorted(result.verdicts, key=lambda v: (STATUS_ORDER[v.status], v.case)):
         rule = rule_kind(v)
         lines.append(f"| {v.case} | {v.repeats - v.deviations} of {v.repeats} | {rule} | {_result_word(v)} |")
+    lines += budget_lines(result)
     for v in failed + undecided:
         lines += ["", f"**{v.case}**: {v.reason}", ""]
         if v.violations:
@@ -150,10 +179,16 @@ def comment(result: SuiteResult, *, rerecord: str = "uv run tg record --case <ca
             if len(v.inputs) > 1:
                 lines += [f"- `{USER_TURN}` marks where the user spoke again: this case is a conversation of {len(v.inputs)} user turns"]
             lines += [f"- {x}" for x in _explain(v)]
-        if v.status == "inconclusive":
-            lines += ["", "Re-run the check, give this case looser rules, or run `tg calibrate` if its baseline is out of date."]
+        if lines[-1] != "":
+            lines.append("")
+        only_budget = not v.violations and not drifted and any(b["status"] != "pass" for b in v.budget)
+        if only_budget:
+            lines += ["If the new spend is intended, raise the budget in the rules file, or run `tg calibrate` on main once the change "
+                      "ships so its medians become the reference; a reviewer approves either change."]
+        elif v.status == "inconclusive":
+            lines += ["Re-run the check, give this case looser rules, or run `tg calibrate` if its baseline is out of date."]
         else:
-            lines += ["", f"If the new behaviour is right, re-record it with `{rerecord.replace('<case>', v.case)}` and ask a reviewer to approve the new file."]
+            lines += [f"If the new behaviour is right, re-record it with `{rerecord.replace('<case>', v.case)}` and ask a reviewer to approve the new file."]
     lines += flaky_section(flaky, cases_dir=cases_dir)
     if details_url:
         lines += ["", f"[Full diagram for every case]({details_url})"]
@@ -187,7 +222,7 @@ def summary(result: SuiteResult) -> dict[str, Any]:
         "cases": [
             {"case": v.case, "status": v.status, "repeats": v.repeats, "deviations": v.deviations, "violations": v.violations,
              "p_value": v.p_value, "p_pass": v.p_pass, "baseline": v.baseline, "reason": v.reason, "cost_usd": v.cost_usd,
-             "model": v.model, "model_mismatch": v.model_mismatch, "notes": v.notes}
+             "model": v.model, "model_mismatch": v.model_mismatch, "notes": v.notes, "budget": v.budget}
             for v in result.verdicts
         ],
     }
@@ -329,7 +364,7 @@ def case_record(v: CaseVerdict) -> dict[str, Any]:
         "mode": v.runs[0].comparison.mode if v.runs else None, "violations": v.violations, "p_value": v.p_value,
         "p_pass": v.p_pass, "baseline": v.baseline, "baseline_measured": v.baseline_measured, "pass_when": v.pass_when,
         "quarantined": v.quarantined, "model": v.model, "model_mismatch": v.model_mismatch, "notes": v.notes, "reason": v.reason, "cost_usd": v.cost_usd, "explain": _explain(v),
-        "approved": approved, "divergence": where, "inputs": v.inputs,
+        "approved": approved, "divergence": where, "inputs": v.inputs, "budget": v.budget,
         "runs": [{"run": r["run"], "matches": r["matches"], "route": of[r["run"]]} for r in runs], "routes": routes,
     }
 

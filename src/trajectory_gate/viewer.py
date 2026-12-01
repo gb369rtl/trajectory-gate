@@ -64,6 +64,25 @@ def notes_html(case: dict[str, Any]) -> str:
     return "".join(f'<p class="note"><b>Note.</b> {esc(n[:1].upper() + n[1:])}.</p>' for n in notes)
 
 
+BUDGET_WORD = {"pass": "within", "fail": "over", "inconclusive": "undecided", "unknown": "not known"}
+BUDGET_CLASS = {"pass": "pass", "fail": "fail", "inconclusive": "inconclusive", "unknown": "none"}
+
+
+def budget_html(case: dict[str, Any]) -> str:
+    """A case's budgets: a table of every limit, then the sentence for each that is not within."""
+    rows = case.get("budget") or []
+    if not rows:
+        return ""
+    body = "".join(
+        f"<tr><td class='mono'>{esc(b['metric'])}</td><td>{esc(b['limit_text'])}</td><td>{esc(b.get('observed', ''))}</td>"
+        f"<td>{esc(b.get('reference_text', ''))}</td><td class='result {BUDGET_CLASS[b['status']]}'>{BUDGET_WORD[b['status']]}</td></tr>"
+        for b in rows)
+    said = case.get("reason") or ""
+    why = "".join(f"<li>{esc(b['text'])}</li>" for b in rows if b["status"] != "pass" and b["text"] not in said)
+    return (f"<div class='table-scroll'><table class='budget'><caption>Budget</caption><thead><tr><th>Metric</th><th>Limit</th><th>This check</th>"
+            f"<th>Reference</th><th>Result</th></tr></thead><tbody>{body}</tbody></table></div>" + (f"<ul class='why'>{why}</ul>" if why else ""))
+
+
 def code_html(text: str) -> str:
     """Escape a sentence written for markdown, turning `tool` into <code>tool</code>."""
     return re.sub(r"`([^`]+)`", r"<code>\1</code>", esc(text))
@@ -436,6 +455,7 @@ def render(record: Any, *, title: str = "Trajectory check", band: str = "", csp:
             + notes_html(v)
             + (f'<p><a href="#diverge-{esc(slug(v["case"]))}">{esc(where["text"])}</a></p>' if where else "")
             + (f"<ul class='why'>{why}</ul>" if why else "")
+            + budget_html(v)
             + (route_svg(v) if v["routes"] or v["approved"] else "")
             + diff_lines(v)
             + "</details>"

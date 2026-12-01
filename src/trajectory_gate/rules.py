@@ -21,6 +21,10 @@ joined, argument and verdict rules are merged field by field with the case's
 winning, and `compare` is the case's if it sets one. The baseline belongs to
 one case, so a suite file may not carry one.
 
+A rules file can set a budget (`budget:`, see budget.py): ceilings and allowed
+rises for tokens, model turns, tool calls, model time and cost per run. A
+case's budget is merged with the suite's metric by metric.
+
 A case's own file can also declare tool faults to inject (`faults:`, see
 faults.py) with what the agent must do after each; like the baseline, faults
 belong to one case.
@@ -39,6 +43,8 @@ from typing import Any
 
 import yaml
 
+from .budget import BudgetError, Limit
+from .budget import parse as parse_budget
 from .compare import MODES, ArgMatcher, Comparison, compare
 from .faults import Fault, FaultError
 from .faults import parse as parse_faults
@@ -46,7 +52,7 @@ from .faults import violations as fault_violations
 from .recording import Call, Recording
 
 FORMAT = "trajectory-rules/v1"
-KEYS = {"rules", "compare", "order", "must_call", "must_not_call", "arguments", "verdict", "baseline", "faults"}
+KEYS = {"rules", "compare", "order", "must_call", "must_not_call", "arguments", "verdict", "baseline", "faults", "budget"}
 SIMPLE_RULES = {"exact", "ignore", "unordered_list"}
 MAPPING_RULES = {"regex", "type", "approx", "ref"}
 TYPES = {"int", "number", "string", "bool", "datetime", "list", "object"}
@@ -68,6 +74,8 @@ class Rules:
     baseline: dict[str, Any] | None = None
     faults: list[Fault] = field(default_factory=list)
     faults_raw: list[dict[str, Any]] = field(default_factory=list, repr=False)
+    budget: list[Limit] = field(default_factory=list)
+    budget_raw: dict[str, Any] = field(default_factory=dict, repr=False)
 
     @classmethod
     def from_dict(cls, d: dict[str, Any] | None) -> Rules:
@@ -92,8 +100,13 @@ class Rules:
             faults = parse_faults(d.get("faults"))
         except FaultError as exc:
             raise RulesError(str(exc)) from None
+        try:
+            limits = parse_budget(d.get("budget"))
+        except BudgetError as exc:
+            raise RulesError(str(exc)) from None
         return cls(mode, order, list(d.get("must_call") or []), list(d.get("must_not_call") or []),
-                   dict(d.get("arguments") or {}), dict(d.get("verdict") or {}), d.get("baseline"), faults, list(d.get("faults") or []))
+                   dict(d.get("arguments") or {}), dict(d.get("verdict") or {}), d.get("baseline"), faults, list(d.get("faults") or []),
+                   limits, dict(d.get("budget") or {}))
 
     @classmethod
     def load(cls, path: Path) -> Rules:
@@ -123,6 +136,8 @@ class Rules:
             d["verdict"] = self.verdict
         if self.faults_raw:
             d["faults"] = self.faults_raw
+        if self.budget_raw:
+            d["budget"] = self.budget_raw
         if self.baseline is not None:
             d["baseline"] = self.baseline
         return d
@@ -205,7 +220,7 @@ def load_suite(path: Path) -> dict[str, Any]:
 
 
 LIST_KEYS = ("must_call", "must_not_call", "order")
-MAP_KEYS = ("arguments", "verdict")
+MAP_KEYS = ("arguments", "verdict", "budget")
 
 
 def merge(suite: dict[str, Any] | None, case: dict[str, Any] | None) -> dict[str, Any]:

@@ -81,7 +81,9 @@ def test_an_invariant_break_fails_whatever_the_counts(tmp_path):
 def test_calibrate_writes_the_baseline(tmp_path):
     setup_cases(tmp_path, ["cancel-placed"])
     out = calibrate(tmp_path, flaky(4, skip_lookup=True), runs=8, build="git:abc")
+    usage = out["cancel-placed"].pop("usage")  # each budget metric's median and p95 (test_budget.py)
     assert out == {"cancel-placed": {"runs": 8, "deviations": 2, "measured_on": "git:abc", "model": "scripted:policy-bot", "served_by": "policy-bot"}}
+    assert set(usage) == {"tokens", "turns", "tool_calls", "latency_ms", "cost_usd"}
     written = yaml.safe_load((tmp_path / "cancel-placed.rules.yaml").read_text(encoding="utf-8"))
     assert written["baseline"]["deviations"] == 2 and written["rules"] == "trajectory-rules/v1"
 

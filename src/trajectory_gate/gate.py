@@ -23,6 +23,11 @@ Repeats are adaptive: a case starts with a few runs and escalates only if it
 deviates, so a green pull request stays cheap while a red one gets enough runs
 to be sure. A case may instead require an exact count, such as `5 of 5`.
 
+A case's budget (budget.py) is judged on the same runs: a ceiling broken by
+any run, or a median rise beyond both the allowed rise and the approved
+build's own spread, fails the case; a rise within that spread leaves an
+otherwise passing case inconclusive.
+
 Escalation stops as soon as the verdict cannot change (curtailment): after each
 batch of runs, if every way the remaining runs could turn out gives the same
 verdict at `max_repeats`, the rest are not run. A fail is certain once even
@@ -46,6 +51,7 @@ from typing import Any
 
 import yaml
 
+from . import budget as budgets
 from .harness import ToolAgent, model_id
 from .recording import Recording
 from .replay import replay
@@ -128,6 +134,7 @@ class CaseVerdict:
     notes: list[str] = field(default_factory=list)
     inputs: list[str] = field(default_factory=list)  # the user messages, more than one in a conversation
     saved: int = 0  # repeats not run because the verdict could no longer change
+    budget: list[dict[str, Any]] = field(default_factory=list)  # one row per budget limit, from budget.judge
 
     @property
     def first_deviation(self) -> CaseRun | None:
@@ -255,6 +262,13 @@ def run_case(path: Path, factory: AgentFactory, *, workers: int = 5, suite: dict
                 else:
                     verdict.p_value, verdict.p_pass = binomial_tail(deviations + rest, total, p0), binomial_cdf(deviations, total, p1)
                 verdict.reason += f"; stopped after {n} of {total} runs, as the other {rest} could not change the verdict"
+    if rules.budget and replays:
+        verdict.budget = budgets.judge(rules.budget, rec, replays, rules.baseline)
+        over = [b["text"] for b in verdict.budget if b["status"] == "fail"]
+        if over:
+            verdict.status = "fail"
+            said = "over budget: " + "; ".join(over)
+            verdict.reason = f"{verdict.reason}; {said}" if verdict.reason else said
     return verdict
 
 
@@ -313,8 +327,17 @@ def holm(verdicts: list[CaseVerdict], alpha: float) -> None:
 
 
 def settle(verdicts: list[CaseVerdict]) -> None:
-    """After Holm: a deviating case the baseline test did not fail passes only if its runs rule out a real rise."""
+    """After Holm: a deviating case the baseline test did not fail passes only if its runs rule out a real rise.
+
+    A passing case with a budget rise its runs could not decide is inconclusive too.
+    """
     for v in verdicts:
+        undecided = [b["text"] for b in v.budget if b["status"] == "inconclusive"]
+        if v.status == "pass" and undecided:
+            v.status = "inconclusive"
+            said = "budget undecided: " + "; ".join(undecided)
+            v.reason = f"{v.reason}; {said}" if v.reason else said
+            continue
         if v.status != "pass" or v.p_pass is None or v.beta is None:
             continue
         if v.p_pass > v.beta:
@@ -361,7 +384,9 @@ def calibrate(cases_dir: Path, factory: AgentFactory, *, runs: int = 30, workers
     """Replay the approved build many times and store each case's natural deviation rate in its rules file.
 
     Deviations are judged with the suite's rules too, but only the baseline is
-    written: the case's own file keeps just what the case itself says.
+    written: the case's own file keeps just what the case itself says. The
+    baseline also keeps each budget metric's median and 95th percentile over
+    the runs, the reference a budget's allowed rise is measured from.
     """
     out = {}
     for path in case_paths(cases_dir):
@@ -376,6 +401,8 @@ def calibrate(cases_dir: Path, factory: AgentFactory, *, runs: int = 30, workers
             own.baseline["model"] = model_id(model)
             if model.get("response_model"):
                 own.baseline["served_by"] = model["response_model"]
+            if usage := budgets.stats([r for r, _, _ in results]):
+                own.baseline["usage"] = usage
         rules_path(path).write_text(yaml.safe_dump(own.to_dict(), sort_keys=False), encoding="utf-8", newline="\n")
         out[rec.case] = own.baseline
     return out

@@ -53,6 +53,7 @@ def test_calibrate_stores_the_model_the_baseline_was_measured_on(tmp_path):
     setup_cases(tmp_path, ["cancel-placed"])
     calibrate(tmp_path, flaky(None), runs=4, build="git:abc")
     written = yaml.safe_load((tmp_path / "cancel-placed.rules.yaml").read_text(encoding="utf-8"))["baseline"]
+    assert "tokens" in written.pop("usage")  # the budget metrics' medians, beside the rate (test_budget.py)
     assert written == {"runs": 4, "deviations": 0, "measured_on": "git:abc", "model": "scripted:policy-bot", "served_by": "policy-bot"}
 
 
