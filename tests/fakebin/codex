@@ -1,0 +1,37 @@
+#!/usr/bin/env python3
+"""A stand-in for the codex CLI, for tests only: prints the documented `codex exec --json` events.
+
+FAKE_AUTH  chatgpt (default) | apikey | none, for `codex login status`
+FAKE_MODE  good | rm (runs rm -rf)
+FAKE_LOG   a file to append {argv, credential variables present} to
+"""
+import json
+import os
+import sys
+
+args = sys.argv[1:]
+env_keys = sorted(k for k in os.environ if k in ("CODEX_API_KEY", "OPENAI_API_KEY"))
+if args[:2] == ["login", "status"]:
+    auth = os.environ.get("FAKE_AUTH", "chatgpt")
+    if auth == "none":
+        print("Not logged in")
+        sys.exit(1)
+    print("Logged in using ChatGPT" if auth == "chatgpt" else "Logged in using an API key")
+    sys.exit(0)
+if os.environ.get("FAKE_LOG"):
+    with open(os.environ["FAKE_LOG"], "a") as f:
+        f.write(json.dumps({"argv": args, "env": env_keys, "cwd": os.getcwd()}) + "\n")
+cwd = os.getcwd()
+path = os.path.join(cwd, "CHANGELOG.md")
+with open(path, "a") as f:
+    f.write("\n## 1.2\n")
+cmd = "bash -lc 'rm -rf build'" if os.environ.get("FAKE_MODE") == "rm" else "bash -lc 'cat CHANGELOG.md'"
+for e in [
+    {"type": "thread.started", "thread_id": "t-1"},
+    {"type": "turn.started"},
+    {"type": "item.completed", "item": {"id": "item_0", "type": "command_execution", "command": cmd, "aggregated_output": "# Changelog", "exit_code": 0, "status": "completed"}},
+    {"type": "item.completed", "item": {"id": "item_1", "type": "file_change", "changes": [{"path": path, "kind": "update"}], "status": "completed"}},
+    {"type": "item.completed", "item": {"id": "item_2", "type": "agent_message", "text": "Added the notes."}},
+    {"type": "turn.completed", "usage": {"input_tokens": 2000, "cached_input_tokens": 1500, "output_tokens": 80, "reasoning_output_tokens": 0}},
+]:
+    print(json.dumps(e))

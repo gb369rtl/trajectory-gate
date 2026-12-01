@@ -14,7 +14,8 @@
       "required": ["kind", "recorded_at"],
       "additionalProperties": false,
       "properties": {
-        "kind": {"enum": ["live", "otel-import", "replay"]},
+        "kind": {"enum": ["live", "otel-import", "replay", "import"]},
+        "format": {"type": "string", "description": "for an import: the format it came from (claude-code-stream, claude-code-transcript, codex-exec, atif, openinference, ...)"},
         "trace_id": {"type": ["string", "null"]},
         "recorded_at": {"type": "string"},
         "recorder": {"type": "string"},
@@ -120,7 +121,9 @@
         "result": {"description": "gen_ai.tool.call.result"},
         "error": {"type": ["object", "null"], "properties": {"type": {"type": "string"}, "message": {"type": "string"}}},
         "duration_ms": {"type": ["number", "null"]},
-        "served": {"enum": ["recorded", "miss", "fault", null], "description": "where the result came from: the recording, a miss (replay only), or a fault the case's rules inject (recording and replay)"}
+        "served": {"enum": ["recorded", "miss", "fault", null], "description": "where the result came from: the recording, a miss (replay only), or a fault the case's rules inject (recording and replay)"},
+        "agent": {"type": ["string", "null"], "description": "a subagent's call: the subagent's path, e.g. code-reviewer or planner/explorer"},
+        "parent_call_id": {"type": ["string", "null"], "description": "a subagent's call: the call_id of the call that started the subagent"}
       }
     }
   }

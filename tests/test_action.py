@@ -195,3 +195,26 @@ def test_the_history_rides_in_the_cache_between_runs():
     # A pull request with no history of its own starts from its base branch's (the nightly run on main writes it).
     assert "trajectory-gate-history-${{ github.base_ref }}-" in restore["with"]["restore-keys"]
     assert save["if"].startswith("always()") and "exit-code != '2'" in save["if"]
+
+
+def test_runs_made_elsewhere_are_judged_without_an_agent(runner, tmp_path, monkeypatch):
+    """from-runs (after v1.0.0): Claude Code runs from tg run-cli, judged by the Action; empty keeps v1's behaviour."""
+    from trajectory_gate.cli import main
+
+    assert ACTION["inputs"]["from-runs"]["default"] == ""
+    fake = str(Path(__file__).parent / "fakebin" / "claude")
+    fixture = tmp_path / "fixture"
+    fixture.mkdir()
+    (fixture / "CHANGELOG.md").write_text("# Changelog\n", encoding="utf-8")
+    (tmp_path / "prompts.yaml").write_text("release-notes: Add release notes for 1.2\n", encoding="utf-8")
+    for k in ("ANTHROPIC_API_KEY", "CI", "GITHUB_ACTIONS", "FAKE_MODE", "FAKE_LOG"):
+        monkeypatch.delenv(k, raising=False)
+    work = tmp_path / "work"
+    base = ["run-cli", "--engine", "claude-code", "--bin", fake, "--workspace", str(fixture)]
+    assert main([*base, "--prompts", str(tmp_path / "prompts.yaml"), "--record", "--cases", str(work / "cases")]) == 0
+    assert main([*base, "--cases", str(work / "cases"), "--runs", "3", "--out", str(work / "runs")]) == 0
+    (work / "rules.yaml").write_text("rules: trajectory-rules/v1\npacks: [claude-code]\n", encoding="utf-8")
+    r = runner({"from-runs": "runs", "rules": "rules.yaml", "agent": "no_such_agent_module"})
+    assert r["check"].returncode == 0, r["check"].stderr
+    assert r["outputs"] == {"verdict": "passed", "exit-code": "0", "passed": "true"}
+    assert "3 runs across 1 cases" in r["summary"]

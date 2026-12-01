@@ -13,6 +13,8 @@ Calls are matched by maximum bipartite matching, not first-fit, so a run is
 never failed just because a greedy choice paired the wrong two calls. Two calls
 match when the tool is the same and the arguments pass the case's argument rules.
 
+A subagent's call matches only a call of the same subagent (the same `agent`).
+
 In a conversation, a call also matches only within the same user turn: acting in
 the first turn on what the approved run did only after the user answered (say,
 changing an address before the customer gave it) is a different route.
@@ -108,10 +110,10 @@ def compare(approved: Recording, replayed: Recording, mode: str = "superset", ar
     position = {id(a): j for j, a in enumerate(act)}
 
     def same(e: Call, a: Call) -> bool:
-        return e.tool == a.tool and e.user_turn == a.user_turn and not args(e.tool, e.arguments, a.arguments, act[: position[id(a)]])
+        return same_tool(e, a) and not args(e.tool, e.arguments, a.arguments, act[: position[id(a)]])
 
     def same_tool(e: Call, a: Call) -> bool:
-        return e.tool == a.tool and e.user_turn == a.user_turn
+        return e.tool == a.tool and e.user_turn == a.user_turn and e.agent == a.agent
 
     full = _match(exp, act, same)
     # Pairs that match on tool but not on arguments explain "arguments differ" rather than skipped+added.

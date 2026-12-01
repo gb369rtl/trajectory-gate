@@ -47,3 +47,29 @@ Tests: [tests/test_policy.py](../tests/test_policy.py), including 15 destructive
 regression check, not a sandbox. Invariants fail on one violation; a *rate* of a pattern (edits without a read
 rising from 6% to 34%, as in [#42796](https://github.com/anthropics/claude-code/issues/42796)) over many real
 sessions is a log audit, not built.
+
+## 3. Gate Claude Code and Codex setups
+
+**The gap.** Users found Claude Code's edits without a prior read rising from 6.2% to 33.7% only by mining
+234,760 of their own tool calls ([anthropics/claude-code#42796](https://github.com/anthropics/claude-code/issues/42796));
+a skill was never invoked in 56% of Vercel's cases ([Vercel](https://vercel.com/blog/agents-md-outperforms-skills-in-our-agent-evals));
+files that steer Claude Code "usually merge without automated checks"
+([dev.to](https://dev.to/bennialencar/cicd-evals-for-claude-code-benchmarking-claudemd-mcp-tools-and-subagent-regressions-before-4agp)).
+`claude plugin eval` measures a plugin's lift (with against without) with mean scores, not regression against an
+approved route ([docs](https://code.claude.com/docs/en/plugin-evals)); repeats must not share a working folder
+([promptfoo #11057](https://github.com/promptfoo/promptfoo/issues/11057)).
+
+**Built.** Importers for `claude -p --output-format stream-json --verbose` (and the Agent SDK's messages), Claude
+Code transcripts and `codex exec --json`, with subagents as nested routes and workspace paths as `$WORKSPACE`;
+`tg run-cli`, which runs the user's own unmodified CLI on a fresh copy of a fixture per run, says how it will be
+billed first, never passes an API key on unasked, refuses plan logins in CI, and adds the hardening flags; `tg
+check --from-runs` and `tg calibrate --from-runs`; the Action's `from-runs` input (on `@main`); the `claude-code`
+pack (read before edit of the same file, skills fired, forbidden shell); the recipe in
+[docs/coding-agents.md](coding-agents.md) and a CI example. Tests: [test_import_cli.py](../tests/test_import_cli.py),
+[test_engines.py](../tests/test_engines.py), with stand-in CLIs only.
+
+**Still open.** Not run against a real Claude Code or Codex here (this machine's CLIs are not for this work); the
+fixtures follow the documented shapes, and Codex documents only some item fields. The Skill tool's input field is
+undocumented (matched as `skill|command`). Runs made elsewhere are not escalated: an undecided case needs more
+runs by hand. Replaying Claude Code's own tools from a recording (a PostToolUse hook) is not built; the MCP proxy
+(next) covers MCP tools.

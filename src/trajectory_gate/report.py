@@ -196,7 +196,7 @@ def comment(result: SuiteResult, *, rerecord: str = "uv run tg record --case <ca
     runs = sum(v.repeats for v in result.verdicts)
     cost_text = f"${sum(cost):.2f}" if cost and all(c is not None for c in cost) else "cost not known"
     saved = f" · {result.saved} more not needed: stopped once the verdict could not change" if result.saved else ""
-    lines += ["", f"<sub>{runs} replays across {len(result.verdicts)} cases{saved} · {cost_text} · alpha {result.alpha}</sub>"]
+    lines += ["", f"<sub>{runs} {result.source} across {len(result.verdicts)} cases{saved} · {cost_text} · alpha {result.alpha}</sub>"]
     return "\n".join(lines) + "\n"
 
 
@@ -234,6 +234,8 @@ def _call(c: Call | None) -> dict[str, Any] | None:
     if c is None:
         return None
     d: dict[str, Any] = {"tool": c.tool, "arguments": c.arguments}
+    if c.agent is not None:
+        d["agent"] = c.agent
     if c.user_turn != 1:
         d["user_turn"] = c.user_turn
     if c.served is not None:
@@ -388,6 +390,7 @@ def check_record(result: SuiteResult, **meta: Any) -> dict[str, Any]:
     """Everything the viewer needs to draw the check again. `meta` says what was checked: agent, model, folders, times."""
     return {
         "format": CHECK_FORMAT, "passed": result.passed, "verdict": result.verdict, "alpha": result.alpha, "runs_saved": result.saved,
+        "source": result.source,
         "counts": {"cases": len(result.verdicts), "failed": len(result.failed), "inconclusive": len(result.inconclusive),
                    "replays": sum(v.repeats for v in result.verdicts)},
         **meta, "cases": [case_record(v) for v in result.verdicts],

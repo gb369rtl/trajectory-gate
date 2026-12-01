@@ -199,7 +199,7 @@ def test_quantile_is_nearest_rank():
 # ---- the report ---------------------------------------------------------------
 
 def test_the_report_has_budget_rows_in_the_comment_the_record_and_the_html(tmp_path):
-    path = setup(tmp_path, "rules: trajectory-rules/v1\ncompare: superset\nbudget: {tool_calls: {max: 3}, tokens: '+50%'}\n")
+    setup(tmp_path, "rules: trajectory-rules/v1\ncompare: superset\nbudget: {tool_calls: {max: 3}, tokens: '+50%'}\n")
     result = run_suite(tmp_path, build(extra_lookup=True))
     body = comment(result)
     assert "**Budgets**" in body

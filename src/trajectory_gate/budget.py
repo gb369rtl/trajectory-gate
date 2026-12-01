@@ -15,7 +15,7 @@ it used, so a rules file can put limits on it:
 
 Metrics, per run:
 
-- tokens: input plus output tokens
+- tokens: every token the model read or wrote: input and output, cached or not
 - turns: model turns, the answer included
 - tool_calls: tool calls
 - latency_ms: model time; the run's time less the time its tools took, so a
@@ -56,7 +56,7 @@ from typing import Any
 from .recording import Recording
 
 METRICS = {
-    "tokens": "input and output tokens",
+    "tokens": "input and output tokens, cached or not",
     "turns": "model turns",
     "tool_calls": "tool calls",
     "latency_ms": "model time, ms",
@@ -134,7 +134,10 @@ def value(rec: Recording, metric: str) -> float | None:
         return float(usage["model_turns"]) if usage.get("model_turns") is not None else float(len(rec.turns) + 1)
     if metric == "tokens":
         i, o = usage.get("input_tokens"), usage.get("output_tokens")
-        return None if i is None or o is None else float(i + o)
+        if i is None or o is None:
+            return None
+        cached = (usage.get("cache_read_input_tokens") or 0) + (usage.get("cache_creation_input_tokens") or 0)
+        return float(i + o + cached)
     if metric == "latency_ms":
         ms = usage.get("model_latency_ms")
         return None if ms is None else float(ms)

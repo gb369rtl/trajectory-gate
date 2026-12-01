@@ -28,6 +28,11 @@ any run, or a median rise beyond both the allowed rise and the approved
 build's own spread, fails the case; a rise within that spread leaves an
 otherwise passing case inconclusive.
 
+Runs made elsewhere (`--from-runs`: Claude Code or Codex runs from tg run-cli,
+or any imported trajectories) are judged the same way, on the runs given:
+there is no escalation, so a case the runs cannot decide is inconclusive and
+says that more runs would decide it.
+
 Escalation stops as soon as the verdict cannot change (curtailment): after each
 batch of runs, if every way the remaining runs could turn out gives the same
 verdict at `max_repeats`, the rest are not run. A fail is certain once even
@@ -188,19 +193,51 @@ def settled(k: int, n: int, total: int, p0: float, p1: float, alpha: float, beta
     return None
 
 
-def run_case(path: Path, factory: AgentFactory, *, workers: int = 5, suite: dict[str, Any] | None = None,
-             stop: threading.Event | None = None, alpha: float | None = None, cases: int = 1) -> CaseVerdict:
-    """Replay one case and judge it. `alpha` and `cases` (the suite's size) let escalation stop early without changing the verdict."""
+def _number(path: Path) -> tuple[int, str]:
+    digits = "".join(ch if ch.isdigit() else " " for ch in path.stem).split()
+    return (int(digits[-1]) if digits else 0, path.name)
+
+
+def load_runs(runs_dir: Path, case: str, approved: Recording) -> list[Recording]:
+    """The runs of one case made elsewhere: runs_dir/<case>/*.yaml, or raw *.jsonl (imported, with the case's prompt)."""
+    from .importers import load
+
+    folder = runs_dir / case
+    if not folder.is_dir():
+        return []
+    yaml_runs = {p.stem: p for p in folder.glob("*.yaml") if not p.name.endswith(".rules.yaml")}
+    raw = {p.stem: p for p in folder.glob("*.jsonl") if p.stem not in yaml_runs}
+    out = []
+    for path in sorted([*yaml_runs.values(), *raw.values()], key=_number):
+        rec = Recording.load(path) if path.suffix == ".yaml" else load(path, case, prompt=approved.input_text)
+        rec.source["repeat"] = _number(path)[0] or len(out) + 1
+        out.append(rec)
+    return out
+
+
+def run_case(path: Path, factory: AgentFactory | None, *, workers: int = 5, suite: dict[str, Any] | None = None,
+             stop: threading.Event | None = None, alpha: float | None = None, cases: int = 1,
+             runs: list[Recording] | None = None) -> CaseVerdict:
+    """Replay one case and judge it. `alpha` and `cases` (the suite's size) let escalation stop early without changing the verdict.
+
+    With `runs` (made elsewhere), those are judged instead of replays, and nothing escalates.
+    """
     rec = Recording.load(path)
     rules = Rules.for_recording(path, suite)
     seq = {**DEFAULT_SEQUENCE, **(rules.verdict.get("sequence") or {})}
     alpha = float(seq["alpha"] if alpha is None else alpha)
     pass_when = rules.verdict.get("pass_when")
-    planned = parse_pass_when(pass_when)[1] if pass_when else int(seq["start_repeats"])
-    results = _replay_many(factory, rec, rules, planned, 1, workers, stop)
+    if runs is not None:
+        if not runs:
+            raise ValueError("no runs to judge")
+        results = [(r, judge(rec, r, rules), (r.usage or {}).get("cost_usd")) for r in runs]
+        planned = total = len(results)
+    else:
+        planned = parse_pass_when(pass_when)[1] if pass_when else int(seq["start_repeats"])
+        results = _replay_many(factory, rec, rules, planned, 1, workers, stop)
+        total = int(seq["max_repeats"])
     deviations = sum(not r.comparison.passed for _, r, _ in results)
     broken = any(r.violations for _, r, _ in results)
-    total = int(seq["max_repeats"])
     early, escalating = None, False
     # An invariant break already decides the case, and so does any deviation when no
     # baseline was measured (the rate to beat is zero), so no more paid runs are spent on it.
@@ -230,6 +267,8 @@ def run_case(path: Path, factory: AgentFactory, *, workers: int = 5, suite: dict
                           inputs=rec.inputs)
     if escalating and n < total:
         verdict.saved = total - n
+    if runs is not None and rules.faults:
+        verdict.notes.append("faults this case declares are not injected into runs made elsewhere")
     if replays:
         verdict.model = model_id(replays[0].model)
         verdict.model_mismatch = baseline_mismatch(rules.baseline, replays[0].model)
@@ -276,6 +315,7 @@ def run_case(path: Path, factory: AgentFactory, *, workers: int = 5, suite: dict
 class SuiteResult:
     verdicts: list[CaseVerdict]
     alpha: float
+    source: str = "replays"  # replays, or runs made elsewhere (--from-runs)
 
     @property
     def gating(self) -> list[CaseVerdict]:
@@ -349,10 +389,13 @@ def settle(verdicts: list[CaseVerdict]) -> None:
             v.reason += f"; within the baseline: a rise of {v.margin:g} in the rate is unlikely (p = {v.p_pass:.3g})"
 
 
-def run_suite(cases_dir: Path, factory: AgentFactory, *, alpha: float = DEFAULT_SEQUENCE["alpha"], workers: int = 5,
+def run_suite(cases_dir: Path, factory: AgentFactory | None, *, alpha: float = DEFAULT_SEQUENCE["alpha"], workers: int = 5,
               only: list[str] | None = None, suite: dict[str, Any] | None = None, progress: Progress | None = None,
-              stop: threading.Event | None = None) -> SuiteResult:
-    """Decide every case in the folder. Raises Stopped if `stop` is set before the last case is decided."""
+              stop: threading.Event | None = None, from_runs: Path | None = None) -> SuiteResult:
+    """Decide every case in the folder. Raises Stopped if `stop` is set before the last case is decided.
+
+    With `from_runs`, each case is judged on its runs in from_runs/<case>/ instead of replays.
+    """
     paths = case_paths(cases_dir)
     if only:
         paths = [p for p in paths if p.stem in only]
@@ -363,11 +406,17 @@ def run_suite(cases_dir: Path, factory: AgentFactory, *, alpha: float = DEFAULT_
         if stop is not None and stop.is_set():
             raise Stopped
         try:
-            v = run_case(p, factory, workers=workers, suite=suite, stop=stop, alpha=alpha, cases=len(paths))
+            runs = None
+            if from_runs is not None:
+                runs = load_runs(from_runs, p.stem, Recording.load(p))
+                if not runs:
+                    raise LookupError(f"no runs for {p.stem} in {from_runs}: make them with tg run-cli --out {from_runs}")
+            v = run_case(p, factory, workers=workers, suite=suite, stop=stop, alpha=alpha, cases=len(paths), runs=runs)
         except Stopped:
             raise
         except Exception as exc:  # a broken case is reported, not fatal to the suite
-            v = CaseVerdict(p.stem, "error", 0, 0, [], None, None, reason=f"{type(exc).__name__}: {exc}")
+            said = str(exc) if isinstance(exc, LookupError) else f"{type(exc).__name__}: {exc}"
+            v = CaseVerdict(p.stem, "error", 0, 0, [], None, None, reason=said)
         verdicts.append(v)
         if progress:
             # A case that deviated is decided only after Holm's correction across all cases.
@@ -376,11 +425,11 @@ def run_suite(cases_dir: Path, factory: AgentFactory, *, alpha: float = DEFAULT_
                               "deviations": v.deviations, "reason": v.reason})
     holm(verdicts, alpha)
     settle(verdicts)
-    return SuiteResult(verdicts, alpha)
+    return SuiteResult(verdicts, alpha, "runs" if from_runs is not None else "replays")
 
 
-def calibrate(cases_dir: Path, factory: AgentFactory, *, runs: int = 30, workers: int = 5, build: str = "",
-              suite: dict[str, Any] | None = None) -> dict[str, dict[str, Any]]:
+def calibrate(cases_dir: Path, factory: AgentFactory | None, *, runs: int = 30, workers: int = 5, build: str = "",
+              suite: dict[str, Any] | None = None, from_runs: Path | None = None) -> dict[str, dict[str, Any]]:
     """Replay the approved build many times and store each case's natural deviation rate in its rules file.
 
     Deviations are judged with the suite's rules too, but only the baseline is
@@ -392,10 +441,16 @@ def calibrate(cases_dir: Path, factory: AgentFactory, *, runs: int = 30, workers
     for path in case_paths(cases_dir):
         rec = Recording.load(path)
         rules = Rules.for_recording(path, suite)
-        results = _replay_many(factory, rec, rules, runs, 1, workers)
+        if from_runs is not None:
+            made = load_runs(from_runs, rec.case, rec)
+            if not made:
+                continue  # no runs of this case: its baseline is left as it was
+            results = [(r, judge(rec, r, rules), None) for r in made]
+        else:
+            results = _replay_many(factory, rec, rules, runs, 1, workers)
         deviations = sum(not r.comparison.passed for _, r, _ in results)
         own = Rules.for_recording(path)
-        own.baseline = {"runs": runs, "deviations": deviations, "measured_on": build or "unknown"}
+        own.baseline = {"runs": len(results), "deviations": deviations, "measured_on": build or "unknown"}
         if results:  # the model the rate belongs to, so a check on another model can say so
             model = results[0][0].model
             own.baseline["model"] = model_id(model)

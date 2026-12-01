@@ -8,6 +8,9 @@
     tg preflight  --cases cases/           compare the tools now with the tools recorded
     tg flaky      --report-dir tg-report   the cases that make the gate noisy, from the last checks
     tg packs      [NAME --param k=a,b]     the ready-made rule packs, or one written out as a rules file
+    tg import     run.jsonl --case NAME --cases cases/  turn a Claude Code, Codex or OTel run into a case
+    tg run-cli    --engine claude-code|codex --workspace DIR   run your own coding-agent CLI on each case, a fresh copy each run
+    tg check      --from-runs runs/        judge runs made elsewhere (tg run-cli, tg import) instead of replaying
     tg import-otel trace.jsonl --case NAME --cases cases/   turn a trace into a case
     tg serve      --cases cases/           browse recordings and the last check, run it, on http://127.0.0.1:8070/
                   [--public]               the hosted try-it for visitors (PUBLIC_MODE=1): the stand-in or their own key
@@ -34,7 +37,7 @@ from .github import upsert_comment, write_output, write_step_summary
 from .harness import record_case
 from .otel_import import NotReplayable, read_otlp, to_recording
 from .preflight import affected_cases, diff, load_lock, write_lock
-from .recording import now_iso
+from .recording import Recording, now_iso
 from .report import write_report
 from .rules import Rules, RulesError, load_suite
 from .scaffold import ACTION_REF, init
@@ -118,7 +121,7 @@ def route_line(rec) -> str:
     for i, call in enumerate(rec.calls):
         if i and call.user_turn != rec.calls[i - 1].user_turn:
             out.append("|")
-        out.append(call.tool)
+        out.append(("↳" if call.agent else "") + call.tool)
     return " -> ".join(out).replace(" -> | -> ", " | ")
 
 
@@ -147,22 +150,47 @@ def cmd_preflight(args: argparse.Namespace) -> int:
     return 1 if breaking and args.strict else 0
 
 
+def _from_runs(args: argparse.Namespace) -> Path | None:
+    if not getattr(args, "from_runs", None):
+        return None
+    folder = Path(args.from_runs)
+    if not folder.is_dir():
+        raise Unready(f"no runs folder at {folder}: make the runs with tg run-cli --out {folder.as_posix()}")
+    return folder
+
+
+def runs_meta(folder: Path, result, cases_dir: Path, rules_file: str | None, started: str) -> dict:
+    """What a check of runs made elsewhere says it checked: the folder, and the model the runs report."""
+    first = next((r for v in result.verdicts for r in v.replays), None)
+    model = (first.model if first else {}) or {}
+    harness = (first.environment or {}).get("harness") if first else None
+    provider, name = model.get("provider", "unknown"), model.get("request_model", "unknown")
+    return {"agent": f"runs in {folder.as_posix()}", "agent_description": f"{harness or 'agent'} runs from {folder.as_posix()}",
+            "model": {"provider": provider, "model": name, "stand_in": False, "label": f"{provider}:{name}"},
+            "cases_dir": str(cases_dir), "rules_file": rules_file, "build": os.environ.get("GITHUB_SHA") or None, "started_at": started}
+
+
 def cmd_check(args: argparse.Namespace) -> int:
-    target = _target(args.agent)
+    from_runs = _from_runs(args)
+    target = None if from_runs else _target(args.agent)
     cases_dir, out = Path(args.cases), Path(args.report_dir)
     paths = _recordings(cases_dir)
     unknown = set(args.case or []) - {p.stem for p in paths}
     if unknown:
         raise Unready(f"no recording for {', '.join(sorted(unknown))} in {cases_dir}")
     suite = _suite(args)
-    _ready_agent(target)
+    if target is not None:
+        _ready_agent(target)
     started = now_iso()
-    result = run_suite(cases_dir, target.agent, alpha=args.alpha, workers=args.workers, only=args.case, suite=suite)
+    result = run_suite(cases_dir, target.agent if target else None, alpha=args.alpha, workers=args.workers, only=args.case, suite=suite,
+                       from_runs=from_runs)
     run_url = None
     if os.environ.get("GITHUB_RUN_ID") and os.environ.get("GITHUB_REPOSITORY"):
         run_url = f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
-    body = write_report(result, out, rerecord=f"uv run tg record --cases {cases_dir.as_posix()} --case <case>", details_url=run_url,
-                        **check_meta(args.agent, target, cases_dir, args.rules, started))
+    meta = runs_meta(from_runs, result, cases_dir, args.rules, started) if from_runs else check_meta(args.agent, target, cases_dir, args.rules, started)
+    rerecord = (f"tg import {from_runs.as_posix()}/<case>/run-1.jsonl --case <case> --cases {cases_dir.as_posix()}" if from_runs
+                else f"uv run tg record --cases {cases_dir.as_posix()} --case <case>")
+    body = write_report(result, out, rerecord=rerecord, details_url=run_url, **meta)
     write_step_summary(body)
     write_output("verdict", result.verdict)
     if args.comment:
@@ -179,11 +207,14 @@ def cmd_check(args: argparse.Namespace) -> int:
 
 
 def cmd_calibrate(args: argparse.Namespace) -> int:
-    target = _target(args.agent)
+    from_runs = _from_runs(args)
+    target = None if from_runs else _target(args.agent)
     _recordings(Path(args.cases))
     suite = _suite(args)
-    _ready_agent(target)
-    out = calibrate(Path(args.cases), target.agent, runs=args.runs, workers=args.workers, build=args.build, suite=suite)
+    if target is not None:
+        _ready_agent(target)
+    out = calibrate(Path(args.cases), target.agent if target else None, runs=args.runs, workers=args.workers, build=args.build, suite=suite,
+                    from_runs=from_runs)
     for case, b in out.items():
         print(f"{case:<32} {b['deviations']} of {b['runs']} runs deviated")
     return 0
@@ -327,6 +358,58 @@ def cmd_import(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_import_any(args: argparse.Namespace) -> int:
+    from .importers import ImportProblem, load
+
+    try:
+        rec = load(Path(args.file), args.case, fmt=args.format, prompt=args.prompt, model=args.model, workspace=args.workspace)
+    except ImportProblem as exc:
+        raise Unready(str(exc)) from None
+    path = rec.save(Path(args.cases) / f"{args.case}.yaml")
+    print(f"{path}: {route_line(rec) or '(no tool calls)'}")
+    if not rec.input_text:
+        print("the run's prompt is not in this file: give it with --prompt, or the case cannot be run again")
+    return 0
+
+
+def cmd_run_cli(args: argparse.Namespace) -> int:
+    import yaml
+
+    from .engines import Options, Refused, run_all
+
+    if args.record and not args.cases:
+        raise Unready("--record writes approved recordings: give the folder with --cases")
+    if args.prompts:
+        try:
+            data = yaml.safe_load(Path(args.prompts).read_text(encoding="utf-8"))
+        except OSError as exc:
+            raise Unready(f"cannot read {args.prompts} ({exc.strerror})") from None
+        if not isinstance(data, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in data.items()):
+            raise Unready(f"{args.prompts} maps each case's name to its prompt, e.g. release-notes: Add release notes for 1.2")
+        prompts = list(data.items())
+    elif args.cases and not args.record:
+        prompts = [(p.stem, Recording.load(p).input_text) for p in _recordings(Path(args.cases))]
+    else:
+        raise Unready("say what to run: --prompts prompts.yaml, or --cases with recorded cases")
+    if args.case:
+        prompts = [(c, t) for c, t in prompts if c in args.case]
+    if not args.record and not args.out:
+        raise Unready("give a folder for the runs with --out (or --record to write approved recordings)")
+    opts = Options(engine=args.engine, binary=args.bin, workspace=Path(args.workspace), runs=1 if args.record else args.runs, model=args.model,
+                   max_turns=args.max_turns, max_budget_usd=args.max_budget_usd, allowed_tools=args.allowed_tools,
+                   setting_sources=args.setting_sources, bill_api_key=args.bill_api_key, timeout=args.timeout)
+    try:
+        results = run_all(opts, prompts, Path(args.out) if args.out else None, record_to=Path(args.cases) if args.record else None)
+    except Refused as exc:
+        raise Unready(str(exc)) from None
+    unread = [r for r in results if r.recording is None]
+    if args.record:
+        print(f"{len(results) - len(unread)} case(s) recorded in {args.cases}; review them, then commit them as approved")
+    else:
+        print(f"{len(results) - len(unread)} run(s) in {args.out}; judge them with tg check --cases <cases> --from-runs {args.out}")
+    return 1 if unread else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="tg", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -357,6 +440,7 @@ def main(argv: list[str] | None = None) -> int:
     chk.add_argument("--workers", type=int, default=5)
     chk.add_argument("--report-dir", default="tg-report")
     chk.add_argument("--comment", action="store_true", help="post or update the PR comment (in GitHub Actions)")
+    chk.add_argument("--from-runs", help="judge the runs in this folder (<case>/run-N.yaml or .jsonl, from tg run-cli or tg import) instead of replaying")
     chk.set_defaults(func=cmd_check)
     cal = sub.add_parser("calibrate", help="measure each case's baseline deviation rate")
     common(cal)
@@ -364,6 +448,7 @@ def main(argv: list[str] | None = None) -> int:
     cal.add_argument("--runs", type=int, default=30)
     cal.add_argument("--workers", type=int, default=5)
     cal.add_argument("--build", default=os.environ.get("GITHUB_SHA", ""))
+    cal.add_argument("--from-runs", help="measure the baseline from the runs in this folder (tg run-cli on main) instead of replaying")
     cal.set_defaults(func=cmd_calibrate)
     pre = sub.add_parser("preflight", help="compare the tools now with the tools recorded")
     common(pre)
@@ -404,6 +489,34 @@ def main(argv: list[str] | None = None) -> int:
     rp.add_argument("--out", default="_site", help="folder for the site (replaced if it holds an earlier one)")
     rp.add_argument("--root", default=".", help="the repository's root, which holds results/, examples/ and replay/data/")
     rp.set_defaults(func=cmd_replay_pages)
+    ia = sub.add_parser("import", help="turn a run from Claude Code (stream-json or transcript), codex exec --json or OTel into a case")
+    ia.add_argument("file")
+    ia.add_argument("--case", required=True)
+    ia.add_argument("--cases", default="cases")
+    ia.add_argument("--format", choices=["claude-code-stream", "claude-code-transcript", "codex-exec", "otel"], help="default: detected")
+    ia.add_argument("--prompt", help="the prompt the run was given, when the file does not hold it (claude -p and codex exec streams)")
+    ia.add_argument("--model", help="provider model id, when the file does not say (codex exec)")
+    ia.add_argument("--workspace", help="the run's working folder, written as $WORKSPACE (default: the cwd the run reports)")
+    ia.set_defaults(func=cmd_import_any)
+    rc = sub.add_parser("run-cli", help="run your own Claude Code or Codex on each case, in a fresh copy of a fixture workspace each run")
+    rc.add_argument("--engine", required=True, choices=["claude-code", "codex"])
+    rc.add_argument("--workspace", required=True, help="the fixture folder each run gets a fresh copy of (CLAUDE.md, .claude/, .mcp.json, code)")
+    rc.add_argument("--prompts", help="YAML mapping each case's name to its prompt (to record new cases)")
+    rc.add_argument("--cases", help="the cases folder: their prompts are run again, or --record writes them here")
+    rc.add_argument("--case", action="append", help="only this case (repeatable)")
+    rc.add_argument("--record", action="store_true", help="run each prompt once and write it as the approved recording in --cases")
+    rc.add_argument("--runs", type=int, default=5, help="runs per case (default 5)")
+    rc.add_argument("--out", help="folder for the runs: <case>/run-N.yaml, with the raw run-N.jsonl beside it")
+    rc.add_argument("--bin", help="the CLI to run (default: claude or codex on PATH)")
+    rc.add_argument("--model", help="the model the CLI should use (--model / -m)")
+    rc.add_argument("--max-turns", type=int, default=30, help="Claude Code: --max-turns (default 30)")
+    rc.add_argument("--max-budget-usd", type=float, help="Claude Code: --max-budget-usd, per run")
+    rc.add_argument("--allowed-tools", help="Claude Code: --allowedTools, e.g. \"Read,Edit,Bash(git diff *)\"; anything else is denied")
+    rc.add_argument("--setting-sources", default="project,local", help="Claude Code: --setting-sources (default project,local)")
+    rc.add_argument("--bill-api-key", action="store_true", help="bill ANTHROPIC_API_KEY (Claude Code) or CODEX_API_KEY/OPENAI_API_KEY (Codex); "
+                    "without it those are not passed on, and the CLI's own login is used. Required in CI")
+    rc.add_argument("--timeout", type=int, default=900, help="seconds per run (default 900)")
+    rc.set_defaults(func=cmd_run_cli)
     imp = sub.add_parser("import-otel", help="turn an OTLP JSON trace into a case")
     imp.add_argument("trace")
     imp.add_argument("--case", required=True)
