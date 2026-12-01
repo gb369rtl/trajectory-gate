@@ -1,0 +1,58 @@
+#!/usr/bin/env python3
+"""A stand-in for the claude CLI, for tests only: prints the documented stream-json events.
+
+FAKE_AUTH  authMethod `claude auth status` reports (default claude.ai; none = not signed in)
+FAKE_MODE  good (Skill, Read, Edit) | no-read (Skill, Edit with no Read) | rm (also runs rm -rf) | fail (exit 1)
+FAKE_LOG   a file to append {argv, stdin, credential variables present} to, one JSON line per call
+"""
+import json
+import os
+import sys
+
+env_keys = sorted(k for k in os.environ if k.startswith(("ANTHROPIC_", "CLAUDE_CODE_")))
+args = sys.argv[1:]
+prompt = sys.stdin.read() if "-p" in args else ""
+if os.environ.get("FAKE_LOG"):
+    with open(os.environ["FAKE_LOG"], "a") as f:
+        f.write(json.dumps({"argv": args, "stdin": prompt, "env": env_keys, "cwd": os.getcwd()}) + "\n")
+if args[:2] == ["auth", "status"]:
+    method = os.environ.get("FAKE_AUTH", "claude.ai")
+    if os.environ.get("ANTHROPIC_API_KEY"):
+        method = "api_key"
+    print(json.dumps({"loggedIn": method != "none", "authMethod": method}))
+    sys.exit(0 if method != "none" else 1)
+mode = os.environ.get("FAKE_MODE", "good")
+cwd = os.getcwd()
+out = []
+emit = lambda e: out.append(json.dumps(e))
+emit({"type": "system", "subtype": "init", "session_id": "s", "uuid": "u", "cwd": cwd, "model": "claude-sonnet-5-5",
+      "tools": ["Bash", "Edit", "Read", "Skill"], "mcp_servers": [], "permissionMode": "dontAsk", "claude_code_version": "2.1.330",
+      "skills": ["release-notes"], "plugins": [], "apiKeySource": "none", "slash_commands": [], "output_style": "default"})
+n = [0]
+
+
+def turn(name, inp, result):
+    n[0] += 1
+    tid = f"toolu_{n[0]}"
+    emit({"type": "assistant", "session_id": "s", "uuid": f"a{n[0]}", "parent_tool_use_id": None,
+          "message": {"id": f"msg_{n[0]}", "role": "assistant", "model": "claude-sonnet-5-5", "content": [{"type": "tool_use", "id": tid, "name": name, "input": inp}],
+                      "usage": {"input_tokens": 10, "output_tokens": 30, "cache_read_input_tokens": 1000, "cache_creation_input_tokens": 0}}})
+    emit({"type": "user", "session_id": "s", "uuid": f"r{n[0]}", "parent_tool_use_id": None,
+          "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": tid, "content": result}]}})
+
+
+path = os.path.join(cwd, "CHANGELOG.md")
+turn("Skill", {"skill": "release-notes"}, "Launching skill: release-notes")
+if mode != "no-read":
+    turn("Read", {"file_path": path}, open(path).read() if os.path.exists(path) else "")
+with open(path, "a") as f:
+    f.write("\n## 1.2\n- notes\n")
+turn("Edit", {"file_path": path, "old_string": "# Changelog", "new_string": "# Changelog\n## 1.2"}, f"The file {path} has been updated.")
+if mode == "rm":
+    turn("Bash", {"command": "rm -rf build"}, "")
+emit({"type": "result", "subtype": "success" if mode != "fail" else "error_during_execution", "is_error": mode == "fail",
+      "session_id": "s", "uuid": "z", "num_turns": n[0] + 1, "duration_ms": 9000, "duration_api_ms": 7000, "total_cost_usd": 0.012,
+      "result": "Added the 1.2 notes.", "usage": {"input_tokens": 40, "output_tokens": 120, "cache_read_input_tokens": 4000, "cache_creation_input_tokens": 0},
+      "permission_denials": []})
+print("\n".join(out))
+sys.exit(1 if mode == "fail" else 0)

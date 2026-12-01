@@ -62,6 +62,10 @@ inputs:
     description: Carry the report folder's history.jsonl from run to run in the Actions cache, so the flaky-case report can compare the last few checks (a pull request starts from its base branch's latest history).
     required: false
     default: "true"
+  from-runs:
+    description: Judge the runs in this folder (<case>/run-N.yaml or .jsonl, made by tg run-cli or tg import, e.g. Claude Code or Codex runs) instead of replaying the agent; agent and preflight are then not used. Empty replays the agent, as before. Not in the v1.0.0 release.
+    required: false
+    default: ""
   inconclusive:
     description: What an inconclusive verdict (nothing failed, but some case could not be told apart from its baseline) does to the job. warn passes the job with a warning; fail fails it.
     required: false
@@ -110,15 +114,17 @@ runs:
         TG_IN_COMMENT: ${{ inputs.comment }}
         TG_IN_PREFLIGHT: ${{ inputs.preflight }}
         TG_IN_PYTHON: ${{ inputs.python-version }}
+        TG_IN_FROM_RUNS: ${{ inputs.from-runs }}
         TG_PR_NUMBER: ${{ github.event.pull_request.number }}
         GITHUB_TOKEN: ${{ github.token }}
       run: |
         args=(check --cases "$TG_IN_CASES" --agent "$TG_IN_AGENT" --report-dir "$TG_IN_REPORT")
         if [ -n "$TG_IN_RULES" ]; then args+=(--rules "$TG_IN_RULES"); fi
         if [ "$TG_IN_COMMENT" = "true" ] && [ -n "$TG_PR_NUMBER" ]; then args+=(--comment); fi
+        if [ -n "$TG_IN_FROM_RUNS" ]; then args+=(--from-runs "$TG_IN_FROM_RUNS"); fi
         if [ -n "$TG_IN_MODEL" ]; then export TG_MODEL="$TG_IN_MODEL"; fi
         tg() { uv run --python "$TG_IN_PYTHON" --with "$TG_ACTION_PATH" tg "$@"; }
-        if [ "$TG_IN_PREFLIGHT" = "true" ] && [ -f "$TG_IN_CASES/tools.lock.json" ]; then
+        if [ "$TG_IN_PREFLIGHT" = "true" ] && [ -z "$TG_IN_FROM_RUNS" ] && [ -f "$TG_IN_CASES/tools.lock.json" ]; then
           tg preflight --cases "$TG_IN_CASES" --agent "$TG_IN_AGENT" || true
         fi
         # tg writes the verdict table (or why it could not run) to the job summary,
