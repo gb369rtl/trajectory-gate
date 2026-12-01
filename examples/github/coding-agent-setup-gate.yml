@@ -1,0 +1,43 @@
+# Gate a change to your Claude Code setup (CLAUDE.md, .claude/skills, .claude/settings.json
+# hooks, .mcp.json) the way trajectory-gate gates an agent: run Claude Code on each recorded
+# case five times in a fresh copy of a fixture workspace, then judge the routes against the
+# approved recordings, the rules (packs: claude-code) and the calibrated baselines.
+#
+# Uses trajectory-gate's main branch: run-cli and the Action's from-runs input are not in the
+# v1.0.0 release. See docs/coding-agents.md for the whole recipe.
+name: coding-agent-setup-gate
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  gate:
+    # Forks get no secrets, and the runs execute the pull request's hooks and MCP servers with
+    # the API key in their environment: only branches of this repository are gated.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+      - name: Install Claude Code (pinned, so a CLI release is not mistaken for a setup change)
+        run: npm install -g @anthropic-ai/claude-code@2.1.333
+      - name: Run Claude Code on each case, five times, each in a fresh copy of the fixture
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: >-
+          uvx --from git+https://github.com/gb369rtl/trajectory-gate@main tg run-cli
+          --engine claude-code --workspace agent-fixture --cases agent-cases --runs 5 --out agent-runs
+          --bill-api-key --max-turns 20 --max-budget-usd 0.50
+          --allowed-tools "Read,Edit,Skill,Glob,Grep,Bash(git diff *)"
+      - uses: gb369rtl/trajectory-gate@main
+        with:
+          cases: agent-cases
+          rules: agent-rules.yaml
+          from-runs: agent-runs
+          report-path: agent-report
