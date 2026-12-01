@@ -56,6 +56,11 @@ table.flaky td{vertical-align:top;padding-top:6px;padding-bottom:6px;height:auto
 table.flaky td.seq{white-space:nowrap}
 table.flaky td.seq span{margin-right:6px;font-size:15px}
 
+/* A page that spans the grid (the migration report) */
+.full{grid-column:1/-1;min-width:0}
+.full table{min-width:760px}
+.full table td.case{white-space:nowrap}
+
 /* A case's budgets */
 table.budget{margin:8px 0 12px;min-width:560px}
 table.budget caption{text-align:left;font-weight:600;font-size:13px;line-height:20px;color:var(--ink-2);padding:0 6px}
