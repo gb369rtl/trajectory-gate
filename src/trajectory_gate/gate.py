@@ -215,6 +215,31 @@ def load_runs(runs_dir: Path, case: str, approved: Recording) -> list[Recording]
     return out
 
 
+def cassette_case(path: Path, factory: AgentFactory, suite: dict[str, Any] | None, stop: threading.Event | None) -> CaseVerdict:
+    """The zero-model tier (cassette.py): one deterministic replay with the model's answers from the recording."""
+    from . import cassette
+
+    rec = Recording.load(path)
+    rules = Rules.for_recording(path, suite)
+    why = cassette.mismatch(factory(), rec)
+    if why:
+        return CaseVerdict(rec.case, "inconclusive", 0, 0, [], None, None, reason=f"needs a live run: {why}", inputs=rec.inputs,
+                           notes=["the cassette tier plays the model's recorded answers, valid only while prompt, tools and model are unchanged"])
+    results = _replay_many(lambda: cassette.wrap(factory(), rec), rec, rules, 1, 1, 1, stop)
+    runs, replays = [r for _, r, _ in results], [x for x, _, _ in results]
+    violations = sorted({v for r in runs for v in r.violations})
+    deviations = sum(not r.comparison.passed for r in runs)
+    v = CaseVerdict(rec.case, "pass", len(runs), deviations, violations, None, None, runs, replays, cost_usd=0.0,
+                    baseline_measured=rules.baseline, quarantined=rules.verdict.get("quarantine"), inputs=rec.inputs,
+                    model=model_id(replays[0].model) if replays else None)
+    if violations:
+        v.status, v.reason = "fail", "invariant broken: " + "; ".join(violations)
+    elif deviations:
+        v.status = "fail"
+        v.reason = "with the model's recorded answers, the agent's code took another route: " + runs[0].comparison.summary
+    return v
+
+
 def run_case(path: Path, factory: AgentFactory | None, *, workers: int = 5, suite: dict[str, Any] | None = None,
              stop: threading.Event | None = None, alpha: float | None = None, cases: int = 1,
              runs: list[Recording] | None = None) -> CaseVerdict:
@@ -391,10 +416,11 @@ def settle(verdicts: list[CaseVerdict]) -> None:
 
 def run_suite(cases_dir: Path, factory: AgentFactory | None, *, alpha: float = DEFAULT_SEQUENCE["alpha"], workers: int = 5,
               only: list[str] | None = None, suite: dict[str, Any] | None = None, progress: Progress | None = None,
-              stop: threading.Event | None = None, from_runs: Path | None = None) -> SuiteResult:
+              stop: threading.Event | None = None, from_runs: Path | None = None, tier: str = "live") -> SuiteResult:
     """Decide every case in the folder. Raises Stopped if `stop` is set before the last case is decided.
 
-    With `from_runs`, each case is judged on its runs in from_runs/<case>/ instead of replays.
+    With `from_runs`, each case is judged on its runs in from_runs/<case>/ instead of replays. With
+    tier="cassette", the model's answers come from the recording too (cassette.py).
     """
     paths = case_paths(cases_dir)
     if only:
@@ -411,7 +437,10 @@ def run_suite(cases_dir: Path, factory: AgentFactory | None, *, alpha: float = D
                 runs = load_runs(from_runs, p.stem, Recording.load(p))
                 if not runs:
                     raise LookupError(f"no runs for {p.stem} in {from_runs}: make them with tg run-cli --out {from_runs}")
-            v = run_case(p, factory, workers=workers, suite=suite, stop=stop, alpha=alpha, cases=len(paths), runs=runs)
+            if tier == "cassette":
+                v = cassette_case(p, factory, suite, stop)
+            else:
+                v = run_case(p, factory, workers=workers, suite=suite, stop=stop, alpha=alpha, cases=len(paths), runs=runs)
         except Stopped:
             raise
         except Exception as exc:  # a broken case is reported, not fatal to the suite
@@ -425,7 +454,8 @@ def run_suite(cases_dir: Path, factory: AgentFactory | None, *, alpha: float = D
                               "deviations": v.deviations, "reason": v.reason})
     holm(verdicts, alpha)
     settle(verdicts)
-    return SuiteResult(verdicts, alpha, "runs" if from_runs is not None else "replays")
+    source = "runs" if from_runs is not None else ("cassette replays" if tier == "cassette" else "replays")
+    return SuiteResult(verdicts, alpha, source)
 
 
 def calibrate(cases_dir: Path, factory: AgentFactory | None, *, runs: int = 30, workers: int = 5, build: str = "",

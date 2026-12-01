@@ -66,6 +66,14 @@ inputs:
     description: Judge the runs in this folder (<case>/run-N.yaml or .jsonl, made by tg run-cli or tg import, e.g. Claude Code or Codex runs) instead of replaying the agent; agent and preflight are then not used. Empty replays the agent, as before. Not in the v1.0.0 release.
     required: false
     default: ""
+  tier:
+    description: cassette plays the model's recorded answers too, so the check needs no key and costs nothing (for code-only and fork pull requests); a case whose prompt, tools or model changed is inconclusive. Empty or live calls the model, as before. Not in the v1.0.0 release.
+    required: false
+    default: ""
+  junit:
+    description: Also write the verdicts as JUnit XML to this path (inside the report folder, it is uploaded with the report). Empty writes none. Not in the v1.0.0 release.
+    required: false
+    default: ""
   inconclusive:
     description: What an inconclusive verdict (nothing failed, but some case could not be told apart from its baseline) does to the job. warn passes the job with a warning; fail fails it.
     required: false
@@ -115,6 +123,8 @@ runs:
         TG_IN_PREFLIGHT: ${{ inputs.preflight }}
         TG_IN_PYTHON: ${{ inputs.python-version }}
         TG_IN_FROM_RUNS: ${{ inputs.from-runs }}
+        TG_IN_JUNIT: ${{ inputs.junit }}
+        TG_IN_TIER: ${{ inputs.tier }}
         TG_PR_NUMBER: ${{ github.event.pull_request.number }}
         GITHUB_TOKEN: ${{ github.token }}
       run: |
@@ -122,6 +132,8 @@ runs:
         if [ -n "$TG_IN_RULES" ]; then args+=(--rules "$TG_IN_RULES"); fi
         if [ "$TG_IN_COMMENT" = "true" ] && [ -n "$TG_PR_NUMBER" ]; then args+=(--comment); fi
         if [ -n "$TG_IN_FROM_RUNS" ]; then args+=(--from-runs "$TG_IN_FROM_RUNS"); fi
+        if [ -n "$TG_IN_JUNIT" ]; then args+=(--junit "$TG_IN_JUNIT"); fi
+        if [ -n "$TG_IN_TIER" ]; then args+=(--tier "$TG_IN_TIER"); fi
         if [ -n "$TG_IN_MODEL" ]; then export TG_MODEL="$TG_IN_MODEL"; fi
         tg() { uv run --python "$TG_IN_PYTHON" --with "$TG_ACTION_PATH" tg "$@"; }
         if [ "$TG_IN_PREFLIGHT" = "true" ] && [ -z "$TG_IN_FROM_RUNS" ] && [ -f "$TG_IN_CASES/tools.lock.json" ]; then

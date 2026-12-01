@@ -12,6 +12,7 @@
     tg run-cli    --engine claude-code|codex --workspace DIR   run your own coding-agent CLI on each case, a fresh copy each run
     tg check      --from-runs runs/        judge runs made elsewhere (tg run-cli, tg import) instead of replaying
     tg migrate    --from M1 --to M2 --runs 10   every case on both models: which moved, and where they left the route
+    tg approve    --case NAME | --failing  re-record cases (or promote runs made elsewhere), with a commit message of what changed
     tg mcp-proxy  --record F -- <server> | --replay F   record an MCP session into a case, or answer from one
     tg mcp-tools  --against F -- <server>  the server's tool definitions against the approved recording's
     tg import-otel trace.jsonl --case NAME --cases cases/   turn a trace into a case
@@ -182,11 +183,19 @@ def cmd_check(args: argparse.Namespace) -> int:
     if unknown:
         raise Unready(f"no recording for {', '.join(sorted(unknown))} in {cases_dir}")
     suite = _suite(args)
+    if from_runs and args.tier == "cassette":
+        raise Unready("--tier cassette replays the agent with the model's recorded answers; it cannot be used with --from-runs")
     if target is not None:
-        _ready_agent(target)
+        if args.tier == "cassette":  # no model is called, so no key is needed: only that the agent can be built
+            try:
+                build(target)
+            except TargetError as exc:
+                raise Unready(str(exc)) from None
+        else:
+            _ready_agent(target)
     started = now_iso()
     result = run_suite(cases_dir, target.agent if target else None, alpha=args.alpha, workers=args.workers, only=args.case, suite=suite,
-                       from_runs=from_runs)
+                       from_runs=from_runs, tier=args.tier)
     run_url = None
     if os.environ.get("GITHUB_RUN_ID") and os.environ.get("GITHUB_REPOSITORY"):
         run_url = f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
@@ -194,6 +203,11 @@ def cmd_check(args: argparse.Namespace) -> int:
     rerecord = (f"tg import {from_runs.as_posix()}/<case>/run-1.jsonl --case <case> --cases {cases_dir.as_posix()}" if from_runs
                 else f"uv run tg record --cases {cases_dir.as_posix()} --case <case>")
     body = write_report(result, out, rerecord=rerecord, details_url=run_url, **meta)
+    if args.junit:
+        from .junit import junit_xml
+
+        Path(args.junit).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.junit).write_text(junit_xml(result, suite=cases_dir.as_posix(), model=(meta.get("model") or {}).get("label")), encoding="utf-8")
     write_step_summary(body)
     write_output("verdict", result.verdict)
     if args.comment:
@@ -544,6 +558,63 @@ def cmd_migrate(args: argparse.Namespace) -> int:
     return 1 if left else 0
 
 
+def cmd_approve(args: argparse.Namespace) -> int:
+    from . import migrate
+    from .gate import load_runs
+    from .rules import Rules, judge
+
+    cases_dir = Path(args.cases)
+    paths = {p.stem: p for p in _recordings(cases_dir)}
+    unknown = set(args.case or []) - set(paths)
+    if unknown:
+        raise Unready(f"no recording for {', '.join(sorted(unknown))} in {cases_dir}")
+    if not args.case and not args.failing:
+        raise Unready("name the cases with --case, or approve every failing case with --failing")
+    suite = _suite(args)
+    from_runs = _from_runs(args)
+    target = None if from_runs else _target(args.agent)
+    if target is not None:
+        _ready_agent(target)
+    chosen = list(args.case or [])
+    if args.failing:
+        result = run_suite(cases_dir, target.agent if target else None, workers=args.workers, suite=suite, from_runs=from_runs)
+        chosen += [v.case for v in result.failed if v.case not in chosen]
+    if not chosen:
+        print("nothing to approve: every case follows its approved route")
+        return 0
+    changes = []
+    for case in chosen:
+        path = paths[case]
+        old = Recording.load(path)
+        rules = Rules.for_recording(path, suite)
+        if from_runs:
+            runs = load_runs(from_runs, case, old)
+            new = migrate.representative(migrate.Side("", [(r, judge(old, r, rules)) for r in runs]))
+            if new is None:
+                print(f"{case}: no runs in {from_runs} to promote")
+                continue
+            new.case, new.source = case, {**new.source, "repeat": None}
+        else:
+            new = record_case(target.agent(), case, old.inputs if old.is_conversation else old.input_text, target.live_tools(), faults=rules.faults)
+        new.save(path)
+        changes.append((case, route_line(old) or "(no tool calls)", route_line(new) or "(no tool calls)"))
+        print(f"approved: {case:<28} {route_line(new) or '(no tool calls)'}")
+    if not changes:
+        return 1
+    subject = (f"chore(cases): approve the new route of {changes[0][0]}" if len(changes) == 1
+               else f"chore(cases): approve new routes for {len(changes)} cases")
+    how = f"from the runs in {from_runs.as_posix()}" if from_runs else f"by re-recording with {args.agent}"
+    body = [f"The approved recordings below were replaced {how}.", ""]
+    for case, was, now in changes:
+        body += [case, f"  was: {was}", f"  now: {now}", ""]
+    message = subject + "\n\n" + "\n".join(body).rstrip() + "\n"
+    if args.message_file:
+        Path(args.message_file).write_text(message, encoding="utf-8")
+    else:
+        print("\n" + message)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="tg", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -574,6 +645,10 @@ def main(argv: list[str] | None = None) -> int:
     chk.add_argument("--workers", type=int, default=5)
     chk.add_argument("--report-dir", default="tg-report")
     chk.add_argument("--comment", action="store_true", help="post or update the PR comment (in GitHub Actions)")
+    chk.add_argument("--tier", choices=["live", "cassette"], default="live",
+                     help="cassette: the model's answers come from the recording too, at no cost and with no key; a case whose prompt, "
+                          "tools or model changed is inconclusive (needs a live run)")
+    chk.add_argument("--junit", help="also write the verdicts as JUnit XML to this file (GitLab, Jenkins, Buildkite, CircleCI show it)")
     chk.add_argument("--from-runs", help="judge the runs in this folder (<case>/run-N.yaml or .jsonl, from tg run-cli or tg import) instead of replaying")
     chk.set_defaults(func=cmd_check)
     cal = sub.add_parser("calibrate", help="measure each case's baseline deviation rate")
@@ -634,6 +709,15 @@ def main(argv: list[str] | None = None) -> int:
     ia.add_argument("--model", help="provider model id, when the file does not say (codex exec)")
     ia.add_argument("--workspace", help="the run's working folder, written as $WORKSPACE (default: the cwd the run reports)")
     ia.set_defaults(func=cmd_import_any)
+    ap = sub.add_parser("approve", help="re-record cases whose new route is right (or promote runs made elsewhere), and write the commit message")
+    common(ap)
+    ap.add_argument("--case", action="append", help="approve this case (repeatable)")
+    ap.add_argument("--failing", action="store_true", help="run the check and approve every case that fails it")
+    ap.add_argument("--rules", help="a rules file for every case, as for tg check")
+    ap.add_argument("--from-runs", help="promote the most common route among the runs in this folder instead of re-recording")
+    ap.add_argument("--message-file", help="write the commit message here (default: print it)")
+    ap.add_argument("--workers", type=int, default=5)
+    ap.set_defaults(func=cmd_approve)
     mg = sub.add_parser("migrate", help="run every case on the old and the new model and report, case by case, which moved and where")
     common(mg)
     mg.add_argument("--from", dest="from_model", help="the model you use now, as provider:model (sets TG_MODEL for its runs)")
