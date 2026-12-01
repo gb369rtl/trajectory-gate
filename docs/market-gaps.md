@@ -114,3 +114,26 @@ Tests: [tests/test_migrate.py](../tests/test_migrate.py).
 
 **Still open.** Not run on a real model pair here (the remaining budget is kept for one smoke run at most); the
 deltas compare medians without a test of their own; more than two models in one report is not supported.
+
+## 6. Framework adapters and interchange formats
+
+**The gap.** Extracting tool calls from agent frameworks is "the bug source": Promptfoo's OpenAI Agents provider
+makes tool assertions "depend on OTLP tracing or on an application-maintained provider wrapper"
+([#12192](https://github.com/promptfoo/promptfoo/issues/12192)), its claude-agent-sdk provider does not export
+traces ([#7333](https://github.com/promptfoo/promptfoo/issues/7333)), parallel and sequential calls are flattened
+([#9455](https://github.com/promptfoo/promptfoo/issues/9455)). NVIDIA NeMo asks for ATIF so "each evaluator" needs
+no adapter, keeping "step order, tool-call IDs, parallel tool calls, and observation linkage"
+([agentevals #97](https://github.com/langchain-ai/agentevals/issues/97)); Phoenix users ask for OpenInference and
+ATIF import ([phoenix #17467](https://github.com/Arize-ai/phoenix/issues/17467)); LangGraph users for graph
+trajectories ([agentevals #49](https://github.com/langchain-ai/agentevals/issues/49)).
+
+**Built.** Importers for ATIF (v1.0 to v1.8, embedded subagents), OpenInference spans, OpenAI Agents SDK trace
+exports (handoffs and agents-as-tools as nested routes), LangChain/LangGraph message lists (multi-agent names as
+nested routes) and a Claude Agent SDK adapter, all keeping parallel calls and call ids. The fixtures were written
+by each framework's own code, and Harbor's validator accepts the ATIF one. Tests:
+[tests/test_import_frameworks.py](../tests/test_import_frameworks.py).
+
+**Still open.** Importing records runs; it does not route a framework's tool calls through the replayer, so these
+agents are judged on runs made elsewhere (`--from-runs`), not replayed with stubbed tools: an in-process tool hook
+per framework (the notes' `wrap(agent)` idea) is not built. CrewAI is not covered. LangGraph's streamed `updates`
+chunks are not read, only the message list.

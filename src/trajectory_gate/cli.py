@@ -623,11 +623,13 @@ def main(argv: list[str] | None = None) -> int:
     rp.add_argument("--out", default="_site", help="folder for the site (replaced if it holds an earlier one)")
     rp.add_argument("--root", default=".", help="the repository's root, which holds results/, examples/ and replay/data/")
     rp.set_defaults(func=cmd_replay_pages)
-    ia = sub.add_parser("import", help="turn a run from Claude Code (stream-json or transcript), codex exec --json or OTel into a case")
+    ia = sub.add_parser("import", help="turn a run into a case: Claude Code (stream-json, transcript, Agent SDK), codex exec --json, ATIF, "
+                                       "OpenInference, OpenAI Agents SDK traces, LangChain/LangGraph messages or OTel")
     ia.add_argument("file")
     ia.add_argument("--case", required=True)
     ia.add_argument("--cases", default="cases")
-    ia.add_argument("--format", choices=["claude-code-stream", "claude-code-transcript", "codex-exec", "otel"], help="default: detected")
+    ia.add_argument("--format", choices=["claude-code-stream", "claude-code-transcript", "codex-exec", "atif", "openinference", "openai-agents",
+                                         "langchain", "otel"], help="default: detected")
     ia.add_argument("--prompt", help="the prompt the run was given, when the file does not hold it (claude -p and codex exec streams)")
     ia.add_argument("--model", help="provider model id, when the file does not say (codex exec)")
     ia.add_argument("--workspace", help="the run's working folder, written as $WORKSPACE (default: the cwd the run reports)")

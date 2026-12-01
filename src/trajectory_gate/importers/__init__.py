@@ -8,7 +8,14 @@ Formats, detected from the file when --format is not given:
   Claude Agent SDK's messages (the same events)
 - claude-code-transcript: a Claude Code session transcript (one JSON line per message)
 - codex-exec: `codex exec --json`
+- atif: ATIF, the Agent Trajectory Interchange Format (Harbor)
+- openinference: OTLP JSON spans with OpenInference attributes (Phoenix, OpenInference instrumentors)
+- openai-agents: the OpenAI Agents SDK's trace export (span.export() per line, or its {"data": [...]} batch)
+- langchain: a LangChain or LangGraph message list (langchain_core messages_to_dict)
 - otel: an OTLP JSON trace with the GenAI conventions (as `tg import-otel`)
+
+The Claude Agent SDK's messages are the stream-json events; `trajectory_gate.adapters.claude_agent_sdk`
+writes them out from the SDK's message objects.
 
 What every importer does the same way:
 
@@ -33,7 +40,7 @@ from typing import Any
 
 from ..recording import Recording
 
-FORMATS = ("claude-code-stream", "claude-code-transcript", "codex-exec", "otel")
+FORMATS = ("claude-code-stream", "claude-code-transcript", "codex-exec", "atif", "openinference", "openai-agents", "langchain", "otel")
 WORKSPACE = "$WORKSPACE"
 
 
@@ -62,8 +69,21 @@ def detect(path: Path) -> str | None:
     except OSError:
         return None
     head = text.lstrip()[:1]
-    if head == "{" and '"resourceSpans"' in text[:2000]:
-        return "otel"
+    if head == "{" and '"resourceSpans"' in text[:4000]:
+        return "openinference" if "openinference.span.kind" in text else "otel"
+    if head in "{[":
+        try:
+            doc = json.loads(text)
+        except json.JSONDecodeError:
+            doc = None
+        if isinstance(doc, dict) and str(doc.get("schema_version", "")).startswith("ATIF"):
+            return "atif"
+        items = doc.get("data") if isinstance(doc, dict) and isinstance(doc.get("data"), list) else doc
+        if isinstance(items, list) and items and isinstance(items[0], dict):
+            if items[0].get("object") in ("trace", "trace.span"):
+                return "openai-agents"
+            if items[0].get("type") in ("human", "ai", "tool", "system") and isinstance(items[0].get("data"), dict):
+                return "langchain"
     for line in text.splitlines()[:20]:
         try:
             item = json.loads(line)
@@ -72,6 +92,10 @@ def detect(path: Path) -> str | None:
         if not isinstance(item, dict):
             continue
         kind = item.get("type")
+        if item.get("object") in ("trace", "trace.span"):
+            return "openai-agents"
+        if kind in ("human", "ai", "tool") and isinstance(item.get("data"), dict):
+            return "langchain"
         if isinstance(kind, str) and (kind.startswith(("thread.", "turn.", "item.")) or kind == "error" and "message" in item and "uuid" not in item):
             return "codex-exec"
         if "sessionId" in item and "uuid" in item and kind in ("user", "assistant", "system", "summary"):
@@ -120,6 +144,27 @@ def load(path: Path, case: str, *, fmt: str | None = None, prompt: str | None = 
             return to_recording(read_otlp(path), case)
         except NotReplayable as exc:
             raise ImportProblem(str(exc)) from None
+    if fmt in ("atif", "openinference", "openai-agents", "langchain"):
+        from . import frameworks
+
+        if fmt == "openinference":
+            from ..otel_import import read_otlp
+
+            return frameworks.from_openinference(read_otlp(path), case, prompt=prompt)
+        try:
+            doc = frameworks.read_json_or_lines(path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            raise ImportProblem(f"{path.name} is not JSON ({exc.msg})") from None
+        if fmt == "atif":
+            if not isinstance(doc, dict):
+                raise ImportProblem(f"{path.name}: an ATIF trajectory is one JSON object")
+            return frameworks.from_atif(doc, case, prompt=prompt)
+        items = doc.get("data") if isinstance(doc, dict) else doc
+        if not isinstance(items, list):
+            raise ImportProblem(f"{path.name}: expected a list of {'spans' if fmt == 'openai-agents' else 'messages'}")
+        if fmt == "openai-agents":
+            return frameworks.from_openai_agents(items, case, prompt=prompt, model=model)
+        return frameworks.from_langchain(items, case)
     if fmt == "claude-code-stream":
         from .claude_code import from_stream
 

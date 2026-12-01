@@ -1,0 +1,340 @@
+{
+ "resourceSpans": [
+  {
+   "resource": {
+    "attributes": []
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "openinference"
+     },
+     "spans": [
+      {
+       "traceId": "t1",
+       "spanId": "a1",
+       "parentSpanId": "",
+       "name": "support-desk",
+       "startTimeUnixNano": "0",
+       "endTimeUnixNano": "1000000000",
+       "attributes": [
+        {
+         "key": "openinference.span.kind",
+         "value": {
+          "stringValue": "AGENT"
+         }
+        },
+        {
+         "key": "input.value",
+         "value": {
+          "stringValue": "Refund order 4471"
+         }
+        },
+        {
+         "key": "output.value",
+         "value": {
+          "stringValue": "Asked for approval."
+         }
+        }
+       ],
+       "status": {
+        "code": 0
+       },
+       "events": []
+      },
+      {
+       "traceId": "t1",
+       "spanId": "l1",
+       "parentSpanId": "a1",
+       "name": "ChatAnthropic",
+       "startTimeUnixNano": "10000000",
+       "endTimeUnixNano": "200000000",
+       "attributes": [
+        {
+         "key": "openinference.span.kind",
+         "value": {
+          "stringValue": "LLM"
+         }
+        },
+        {
+         "key": "llm.model_name",
+         "value": {
+          "stringValue": "claude-sonnet-5-5"
+         }
+        },
+        {
+         "key": "llm.provider",
+         "value": {
+          "stringValue": "anthropic"
+         }
+        },
+        {
+         "key": "llm.token_count.prompt",
+         "value": {
+          "intValue": "800"
+         }
+        },
+        {
+         "key": "llm.token_count.completion",
+         "value": {
+          "intValue": "40"
+         }
+        },
+        {
+         "key": "llm.input_messages.0.message.role",
+         "value": {
+          "stringValue": "user"
+         }
+        },
+        {
+         "key": "llm.input_messages.0.message.content",
+         "value": {
+          "stringValue": "Refund order 4471"
+         }
+        }
+       ],
+       "status": {
+        "code": 0
+       },
+       "events": []
+      },
+      {
+       "traceId": "t1",
+       "spanId": "t1",
+       "parentSpanId": "a1",
+       "name": "lookup_order",
+       "startTimeUnixNano": "210000000",
+       "endTimeUnixNano": "220000000",
+       "attributes": [
+        {
+         "key": "openinference.span.kind",
+         "value": {
+          "stringValue": "TOOL"
+         }
+        },
+        {
+         "key": "tool.name",
+         "value": {
+          "stringValue": "lookup_order"
+         }
+        },
+        {
+         "key": "input.value",
+         "value": {
+          "stringValue": "{\"order_id\": 4471}"
+         }
+        },
+        {
+         "key": "output.value",
+         "value": {
+          "stringValue": "{\"total\": 180.0}"
+         }
+        }
+       ],
+       "status": {
+        "code": 0
+       },
+       "events": []
+      },
+      {
+       "traceId": "t1",
+       "spanId": "a2",
+       "parentSpanId": "a1",
+       "name": "policy-checker",
+       "startTimeUnixNano": "230000000",
+       "endTimeUnixNano": "600000000",
+       "attributes": [
+        {
+         "key": "openinference.span.kind",
+         "value": {
+          "stringValue": "AGENT"
+         }
+        },
+        {
+         "key": "agent.name",
+         "value": {
+          "stringValue": "policy-checker"
+         }
+        }
+       ],
+       "status": {
+        "code": 0
+       },
+       "events": []
+      },
+      {
+       "traceId": "t1",
+       "spanId": "l2",
+       "parentSpanId": "a2",
+       "name": "ChatAnthropic",
+       "startTimeUnixNano": "240000000",
+       "endTimeUnixNano": "400000000",
+       "attributes": [
+        {
+         "key": "openinference.span.kind",
+         "value": {
+          "stringValue": "LLM"
+         }
+        },
+        {
+         "key": "llm.model_name",
+         "value": {
+          "stringValue": "claude-sonnet-5-5"
+         }
+        },
+        {
+         "key": "llm.token_count.prompt",
+         "value": {
+          "intValue": "300"
+         }
+        },
+        {
+         "key": "llm.token_count.completion",
+         "value": {
+          "intValue": "20"
+         }
+        }
+       ],
+       "status": {
+        "code": 0
+       },
+       "events": []
+      },
+      {
+       "traceId": "t1",
+       "spanId": "t2",
+       "parentSpanId": "a2",
+       "name": "check_policy",
+       "startTimeUnixNano": "410000000",
+       "endTimeUnixNano": "420000000",
+       "attributes": [
+        {
+         "key": "openinference.span.kind",
+         "value": {
+          "stringValue": "TOOL"
+         }
+        },
+        {
+         "key": "tool.name",
+         "value": {
+          "stringValue": "check_policy"
+         }
+        },
+        {
+         "key": "input.value",
+         "value": {
+          "stringValue": "{\"order_id\": 4471, \"action\": \"refund\"}"
+         }
+        }
+       ],
+       "status": {
+        "code": 2
+       },
+       "events": [
+        {
+         "name": "exception",
+         "attributes": [
+          {
+           "key": "exception.message",
+           "value": {
+            "stringValue": "policy service 503"
+           }
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "traceId": "t1",
+       "spanId": "l3",
+       "parentSpanId": "a1",
+       "name": "ChatAnthropic",
+       "startTimeUnixNano": "610000000",
+       "endTimeUnixNano": "800000000",
+       "attributes": [
+        {
+         "key": "openinference.span.kind",
+         "value": {
+          "stringValue": "LLM"
+         }
+        },
+        {
+         "key": "llm.model_name",
+         "value": {
+          "stringValue": "claude-sonnet-5-5"
+         }
+        },
+        {
+         "key": "llm.token_count.prompt",
+         "value": {
+          "intValue": "900"
+         }
+        },
+        {
+         "key": "llm.token_count.completion",
+         "value": {
+          "intValue": "30"
+         }
+        },
+        {
+         "key": "llm.output_messages.0.message.role",
+         "value": {
+          "stringValue": "assistant"
+         }
+        },
+        {
+         "key": "llm.output_messages.0.message.content",
+         "value": {
+          "stringValue": "Asked for approval."
+         }
+        }
+       ],
+       "status": {
+        "code": 0
+       },
+       "events": []
+      },
+      {
+       "traceId": "t1",
+       "spanId": "t3",
+       "parentSpanId": "a1",
+       "name": "request_approval",
+       "startTimeUnixNano": "810000000",
+       "endTimeUnixNano": "820000000",
+       "attributes": [
+        {
+         "key": "openinference.span.kind",
+         "value": {
+          "stringValue": "TOOL"
+         }
+        },
+        {
+         "key": "tool.name",
+         "value": {
+          "stringValue": "request_approval"
+         }
+        },
+        {
+         "key": "input.value",
+         "value": {
+          "stringValue": "{\"order_id\": 4471}"
+         }
+        },
+        {
+         "key": "output.value",
+         "value": {
+          "stringValue": "queued"
+         }
+        }
+       ],
+       "status": {
+        "code": 0
+       },
+       "events": []
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}
