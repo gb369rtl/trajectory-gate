@@ -1,0 +1,30 @@
+# Pull requests from forks get no secrets, so they cannot call your model. The cassette tier
+# plays the model's recorded answers too: the agent's own code runs against the approved
+# recordings at no cost and with no key. A case whose system prompt, tool definitions or model
+# changed cannot be checked that way and is reported inconclusive ("needs a live run"), so a
+# maintainer still runs the live check on those (re-run trajectory-gate.yml from a branch).
+#
+# Uses trajectory-gate's main branch: the tier input is not in the v1.0.0 release.
+name: trajectory-gate-forks
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  cassette:
+    if: github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: gb369rtl/trajectory-gate@main
+        with:
+          cases: cases
+          rules: trajectory-rules.yaml
+          agent: my_agent.gate
+          model: anthropic:claude-opus-5-5
+          tier: cassette
+          comment: "false"
