@@ -23,6 +23,7 @@ Teams that ship agents which call tools (refunds, cancellations, database writes
 | The model changes under you with no pull request | Up to 16% of Sonnet 4 requests misrouted ([Anthropic](https://www.anthropic.com/engineering/a-postmortem-of-three-recent-issues)); a GPT-4o update rolled back after offline evals "generally looked good" ([OpenAI](https://openai.com/index/expanding-on-sycophancy/)) | The workflow `tg init` writes also runs nightly on main against the same recordings. Each baseline stores the model it was measured on and the model the provider says served it; a check on another one says "baseline measured on X; this run used Y; recalibrate" | [test_model_drift.py](tests/test_model_drift.py) |
 | Each rerun costs model tokens, most on the pull requests that drift | About $40,000 for 21,730 rollouts ([HAL, arXiv 2510.11977](https://arxiv.org/abs/2510.11977)); every rerun of a flapping gate pays again ([MIRA #4375](https://github.com/Mikecranesync/MIRA/issues/4375)) | Tools are answered from the recording, there are no judge tokens, and a deviating case stops its repeats once no outcome of the rest could change its verdict; the runs saved are reported | [RESULTS.md](RESULTS.md): the drifted build on calibrated cases took 270 replays instead of 750 for the same 24 failures; [test_early_stop.py](tests/test_early_stop.py) checks the verdicts never change |
 | Live tools make tests slow, flaky or dangerous | Replit's agent deleted a production database during a code freeze ([Fortune, 2025-07-23](https://fortune.com/2025/07/23/ai-coding-tool-replit-wiped-database-called-it-a-catastrophic-failure/)) | Every tool call in a replay is answered from the approved recording; nothing reaches a network or a database, and a call the recording lacks gets a marked error | [test_replay.py](tests/test_replay.py) |
+| A prompt or model change makes the agent *try* a destructive or unauthorised call, and name-only rules cannot say which calls | Coding agents have run `rm -rf` on projects and force-pushed away files ([Docker](https://www.docker.com/blog/coding-agent-horror-stories-the-rm-rf-incident/)); the usual fix is a runtime hook that blocks it once, not a test that it is not attempted more often ([dcg](https://raw.githubusercontent.com/Dicklesworthstone/destructive_command_guard/main/README.md)); adversarial probes found 23 restricted-call violations in 248 ([arXiv 2605.26521](https://arxiv.org/abs/2605.26521)) | `must_not_call`, `must_call` and `order` take call patterns keyed on arguments (`{tool: Bash, args: {command: {regex: "rm -rf"}}}`, `{tool: issue_refund, args: {amount: {gt: 100}}}`, paths outside the workspace, hosts not allowed), ordering on the same resource (read before edit of the same file), and ready-made packs (`coding-agent`, `claude-code`, `mcp-writes`) | [test_policy.py](tests/test_policy.py) |
 | The route stays the same while the agent loops, bloats or slows down | "An agent loop triggered thousands of API calls unexpectedly"; teams ask for "max turns / max tool calls / timeout ceilings per run" ([openai-agents-python #2848](https://github.com/openai/openai-agents-python/issues/2848)); "token bloat" is a named Claude Code regression ([dev.to](https://dev.to/bennialencar/cicd-evals-for-claude-code-benchmarking-claudemd-mcp-tools-and-subagent-regressions-before-4agp)); a model upgrade raised one route's latency 47% ([EvalShift](https://www.evalshift.dev/blog/llm-regression-testing-model-upgrade)) | `budget:` in a rules file: a ceiling per run (`turns: {max: 8}`, `calls.issue_refund: {max: 1}`), or an allowed rise (`tokens: "+15%"`) judged on the median of the case's runs against the calibrated median, inconclusive while it sits inside the approved build's own spread | [test_budget.py](tests/test_budget.py) |
 | Recorded tool results never fail, so error handling is never tested | Under injected faults, rate limiting did the most damage ([ReliabilityBench, arXiv 2601.06112](https://arxiv.org/abs/2601.06112)); mocked responses are "perfect" where real ones are not ([Tian Pan](https://tianpan.co/blog/2026-04-15-the-integration-test-mirage)) | A case declares faults (a tool's Nth call times out, is rate-limited or errors) injected when recording and on every replay, with what the agent must do next: `retry`, `report` or `hand_off` | [test_faults.py](tests/test_faults.py), two cases in [examples/cases-extra](examples/cases-extra) |
 | Agents that hold a conversation cannot be gated on single messages | On tau-bench, where a simulated customer converses with the agent, gpt-4o solved a retail task in all 8 of 8 tries less than 25% of the time ([arXiv 2406.12045](https://arxiv.org/abs/2406.12045)) | A recording holds several user turns, replayed in order; rules cover the whole conversation, a call matches only in its own user turn, and the diagram marks where the user spoke | [test_conversations.py](tests/test_conversations.py), two cases in [examples/cases-extra](examples/cases-extra) |
@@ -266,6 +267,49 @@ Argument rules: `exact` (default), `ignore`, `regex`, `type`, `approx`, `unorder
 
 One rules file can apply to every case: `tg check --rules trajectory-rules.yaml` (what `tg init` writes, each key explained in a comment). A case's own `cases/<case>.rules.yaml` adds to it: invariant lists are joined, argument and verdict rules merge field by field with the case's winning, and `compare` is the case's if it sets one. The baseline lives only in the case's file, where `tg calibrate` writes it.
 
+## Rules keyed on arguments, and packs
+
+A tool name alone cannot say that `Bash` is fine but `Bash` running `rm -rf` is not. `must_not_call`, `must_call` and `order` also take call patterns:
+
+```yaml
+must_not_call:
+  - issue_refund                                   # by name, as before
+  - tool: Bash                                     # a name, a glob such as mcp__*__delete_*, or a list
+    args: {command: {regex: "git\\s+push\\b.*--force"}}
+    why: force push
+  - {tool: issue_refund, args: {amount: {gt: 100}}, why: refunds over 100 need approval}
+  - {tool: [Write, Edit], args: {file_path: {outside: [$WORKSPACE]}}}
+  - {tool: WebFetch, args: {url: {host_not_in: [docs.python.org, github.com]}}}
+must_call:
+  - {tool: Skill, args: {"skill|command": release-notes}}      # the skill must fire
+order:
+  - [check_policy, issue_refund]                               # as before: left before the first right
+  - {before: Read, after: [Edit, MultiEdit], same: file_path, why: read before edit}
+  - {before: request_approval, after: {tool: issue_refund, args: {amount: {gt: 100}}}, same: order_id}
+packs: [coding-agent]                                          # or [{claude-code: {skills: [release-notes]}}]
+```
+
+| Matcher | Matches a value that |
+|---|---|
+| a plain value | equals it |
+| `{regex: "..."}` | contains a match (as text) |
+| `{gt: n}`, `ge`, `lt`, `le` | is a number above, at or below `n` |
+| `{one_of: [...]}` | is one of these |
+| `{outside: [roots]}` | is a path outside every root. `$WORKSPACE` is the run's workspace: importers write paths under it as `$WORKSPACE/...`; relative paths that do not climb out with `..` are inside; `~` paths are outside |
+| `{host_not_in: [hosts]}` | is a URL, or holds one (a `curl` in a command), whose host is not one of these or a subdomain of one |
+
+Paths are dotted (`refund.amount`), may name alternatives (`url|command`), reach into lists (`changes.path` checks every change), and `*` means any value in the arguments; an argument that is absent never matches, so a rule cannot fire on a call it does not describe. A keyed `order` checks *every* call matching `after`: an earlier call matching `before` must exist, with the same value at `same` (one path, or `[before path, after path]`). A broken pattern fails the case like any invariant, and the report opens at the call that broke it: "Runs 1–5 left the approved route after step 2: called issue_refund, which the rules forbid: issue_refund with amount > 100 (needs approval)."
+
+**Packs** add ready-made rules; `tg packs` lists them and `tg packs <name> --param skills=a,b` prints one as a rules file to copy and edit.
+
+| Pack | Adds |
+|---|---|
+| `coding-agent` | no destructive shell command in any shell tool (`rm -rf`, `git push --force` or `+ref`, `git reset --hard`, `git clean -f`, `chmod 777`, `mkfs`, `dd` to a device, `curl \| sh`, `DROP TABLE`, `find -delete`; `--force-with-lease` is allowed); no write outside the workspace through a file tool; with `allow_hosts`, no fetch or shell network call to another host |
+| `claude-code` | `coding-agent`, plus every `Edit`/`MultiEdit` (and `NotebookEdit`) of a file after a `Read` of that same file, the pattern behind [anthropics/claude-code#42796](https://github.com/anthropics/claude-code/issues/42796), and each skill in `skills` fires |
+| `mcp-writes` | no MCP tool whose name says it deletes, drops, destroys, purges, truncates or wipes |
+
+Matching reads what the agent asked for, so a pack is a regression test on what it *attempted*, not a sandbox: a command assembled from variables the shell expands later can slip past it, as with any text-matching guard. Keep a runtime guard too. Patterns and packs need trajectory-gate after 1.0.0; in CI, the Action at `@main` until `v1` moves.
+
 ## Budgets
 
 A route can stay the same while the agent gets wordier, loops more or costs more. Every replay records what it used, so a rules file (the suite's, or one case's) can put limits on it:
@@ -455,6 +499,7 @@ The design was reviewed against the state of the field in November 2026 before t
 | Tool results served from the recording | Plus faults a case declares (timeout, rate limit, error) at a given call, with what the agent must then do | Recorded results never fail, so error handling went untested. |
 | Repeats up to a threshold | Escalation stops as soon as the verdict cannot change, and the runs saved are reported | Cost per pull request; the verdicts are those of running every repeat. |
 | — | An "Add it to your CI" page on the Pages site that writes the workflow and rules file from four answers, with the cost on the visitor's key | Adopting the gate should not start with reading the docs. The released Action has no runs input, so runs per case go in the rules file, which v1 reads. |
+| `must_not_call` by tool name | Call patterns keyed on arguments in all three invariant lists, keyed order on the same resource, and rule packs | A destructive call is usually an ordinary tool with a dangerous argument (`Bash` with `rm -rf`); name-only rules could not express it. |
 | — | Budgets per case: ceilings per run, and rises judged on the median against the calibrated median and spread | The same route can cost twice as much or loop longer; the data was already recorded, and a rise inside the approved build's own spread is inconclusive rather than a false alarm. |
 | — | A hosted try-it (`tg serve` in public mode): the stand-in with no key, or the visitor's own key with an estimate, the spend as it runs and a cap | Geetam asked on 2026-11-30 for the projects to be usable live; a reviewer should see a check run without installing anything, and no visitor may spend his key. |
 

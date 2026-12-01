@@ -26,3 +26,24 @@ Tests: [tests/test_budget.py](../tests/test_budget.py).
 **Still open.** Budgets do not trigger the escalation to more runs that route deviations do; a rise that is
 inconclusive stays so until it is recalibrated or allowed more. Model time measured on a shared CI runner is
 noisy; its numbers here are not measured yet (shared machine).
+
+## 2. Rules keyed on arguments, and rule packs
+
+**The gap.** `must_not_call` was by tool name only, so "Bash, but not `rm -rf`" or "a refund, but not over 100
+without approval" could not be said. Destructive coding-agent incidents ([Docker](https://www.docker.com/blog/coding-agent-horror-stories-the-rm-rf-incident/))
+are met with runtime hooks that block a call once ([dcg](https://raw.githubusercontent.com/Dicklesworthstone/destructive_command_guard/main/README.md));
+nothing regression-tests that a change does not make the agent *try* them more often. Teams want a "tool allowlist
+per workflow" and "max tool calls" as release gates ([openai-agents-python #2848](https://github.com/openai/openai-agents-python/issues/2848));
+probes found 23 restricted-call violations in 248 ([arXiv 2605.26521](https://arxiv.org/abs/2605.26521)); and rule
+checks beat judges on forbidden writes ([arXiv 2611.14581](https://arxiv.org/abs/2611.14581)).
+
+**Built.** Call patterns (tool names, globs and lists; argument matchers: value, regex, numeric bounds, one_of,
+paths outside the workspace, hosts not allowed; dotted, alternative and list paths) in `must_call`,
+`must_not_call` and `order`; keyed order on the same resource (read before edit of the same file); three packs
+(`coding-agent`, `claude-code`, `mcp-writes`) and `tg packs`. The report opens at the call that broke a rule.
+Tests: [tests/test_policy.py](../tests/test_policy.py), including 15 destructive and 8 ordinary commands.
+
+**Still open.** Text matching cannot see shell expansion (`$DIR` that turns out to be `/`); packs say so and are a
+regression check, not a sandbox. Invariants fail on one violation; a *rate* of a pattern (edits without a read
+rising from 6% to 34%, as in [#42796](https://github.com/anthropics/claude-code/issues/42796)) over many real
+sessions is a log audit, not built.
