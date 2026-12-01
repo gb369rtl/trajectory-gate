@@ -23,6 +23,7 @@ Teams that ship agents which call tools (refunds, cancellations, database writes
 | The model changes under you with no pull request | Up to 16% of Sonnet 4 requests misrouted ([Anthropic](https://www.anthropic.com/engineering/a-postmortem-of-three-recent-issues)); a GPT-4o update rolled back after offline evals "generally looked good" ([OpenAI](https://openai.com/index/expanding-on-sycophancy/)) | The workflow `tg init` writes also runs nightly on main against the same recordings. Each baseline stores the model it was measured on and the model the provider says served it; a check on another one says "baseline measured on X; this run used Y; recalibrate" | [test_model_drift.py](tests/test_model_drift.py) |
 | Each rerun costs model tokens, most on the pull requests that drift | About $40,000 for 21,730 rollouts ([HAL, arXiv 2510.11977](https://arxiv.org/abs/2510.11977)); every rerun of a flapping gate pays again ([MIRA #4375](https://github.com/Mikecranesync/MIRA/issues/4375)) | Tools are answered from the recording, there are no judge tokens, and a deviating case stops its repeats once no outcome of the rest could change its verdict; the runs saved are reported | [RESULTS.md](RESULTS.md): the drifted build on calibrated cases took 270 replays instead of 750 for the same 24 failures; [test_early_stop.py](tests/test_early_stop.py) checks the verdicts never change |
 | Live tools make tests slow, flaky or dangerous | Replit's agent deleted a production database during a code freeze ([Fortune, 2025-07-23](https://fortune.com/2025/07/23/ai-coding-tool-replit-wiped-database-called-it-a-catastrophic-failure/)) | Every tool call in a replay is answered from the approved recording; nothing reaches a network or a database, and a call the recording lacks gets a marked error | [test_replay.py](tests/test_replay.py) |
+| The route stays the same while the agent loops, bloats or slows down | "An agent loop triggered thousands of API calls unexpectedly"; teams ask for "max turns / max tool calls / timeout ceilings per run" ([openai-agents-python #2848](https://github.com/openai/openai-agents-python/issues/2848)); "token bloat" is a named Claude Code regression ([dev.to](https://dev.to/bennialencar/cicd-evals-for-claude-code-benchmarking-claudemd-mcp-tools-and-subagent-regressions-before-4agp)); a model upgrade raised one route's latency 47% ([EvalShift](https://www.evalshift.dev/blog/llm-regression-testing-model-upgrade)) | `budget:` in a rules file: a ceiling per run (`turns: {max: 8}`, `calls.issue_refund: {max: 1}`), or an allowed rise (`tokens: "+15%"`) judged on the median of the case's runs against the calibrated median, inconclusive while it sits inside the approved build's own spread | [test_budget.py](tests/test_budget.py) |
 | Recorded tool results never fail, so error handling is never tested | Under injected faults, rate limiting did the most damage ([ReliabilityBench, arXiv 2601.06112](https://arxiv.org/abs/2601.06112)); mocked responses are "perfect" where real ones are not ([Tian Pan](https://tianpan.co/blog/2026-04-15-the-integration-test-mirage)) | A case declares faults (a tool's Nth call times out, is rate-limited or errors) injected when recording and on every replay, with what the agent must do next: `retry`, `report` or `hand_off` | [test_faults.py](tests/test_faults.py), two cases in [examples/cases-extra](examples/cases-extra) |
 | Agents that hold a conversation cannot be gated on single messages | On tau-bench, where a simulated customer converses with the agent, gpt-4o solved a retail task in all 8 of 8 tries less than 25% of the time ([arXiv 2406.12045](https://arxiv.org/abs/2406.12045)) | A recording holds several user turns, replayed in order; rules cover the whole conversation, a call matches only in its own user turn, and the diagram marks where the user spoke | [test_conversations.py](tests/test_conversations.py), two cases in [examples/cases-extra](examples/cases-extra) |
 | A broken harness is reported as a regression | A parse error in the grader counted as a failing case ([MIRA #4375](https://github.com/Mikecranesync/MIRA/issues/4375)) | "Could not run" (exit 2: no key, no cases, an agent that will not load, tg that will not install) is never reported as drift | [test_action.py](tests/test_action.py), [test_cli.py](tests/test_cli.py) |
@@ -265,6 +266,35 @@ Argument rules: `exact` (default), `ignore`, `regex`, `type`, `approx`, `unorder
 
 One rules file can apply to every case: `tg check --rules trajectory-rules.yaml` (what `tg init` writes, each key explained in a comment). A case's own `cases/<case>.rules.yaml` adds to it: invariant lists are joined, argument and verdict rules merge field by field with the case's winning, and `compare` is the case's if it sets one. The baseline lives only in the case's file, where `tg calibrate` writes it.
 
+## Budgets
+
+A route can stay the same while the agent gets wordier, loops more or costs more. Every replay records what it used, so a rules file (the suite's, or one case's) can put limits on it:
+
+```yaml
+budget:
+  tokens: "+15%"                 # the median may rise at most 15% over the reference
+  turns: {max: 8}                # no run may take more than 8 model turns
+  tool_calls: {max: 12, rise: "+25%"}
+  latency_ms: "+25%"             # model time
+  cost_usd: {max: 0.05}
+  calls.issue_refund: {max: 1}   # calls to one tool
+```
+
+| Metric | Per run |
+|---|---|
+| `tokens` | input plus output tokens |
+| `turns` | model turns, the answer included |
+| `tool_calls` | tool calls |
+| `latency_ms` | model time: the run's time less its tools' time, so a replay (tools answer from the file) and a live recording compare |
+| `cost_usd` | the provider's price for the run, when the price table knows the model |
+| `calls.<tool>` | calls to one tool (ceilings only) |
+
+- **A ceiling** (`{max: N}`) is a hard limit, like an invariant: one run over it fails the case ("tool_calls: 14 in runs 2 and 5, over the ceiling of 12").
+- **A rise** (`"+15%"`) is judged on the median of the case's runs, so one noisy run does not fail it. The reference is the median `tg calibrate` measured on the approved build (it now stores each metric's median and 95th percentile beside the deviation rate); without calibration it is the approved recording's own value, and every row says so. A rise fails only when the median is above both the limit and the approved build's own 95th percentile. Above the limit but inside that spread it is **inconclusive**: the approved build reached that far itself, so the runs cannot tell a rise from noise. For an unchanged build, the median of 5 runs lands above its own 95th percentile with probability 0.12% (`budget.false_alarm(5)`), per budget.
+- A value a run did not record (cost for a model with no price, model time in a recording made by 1.0.0) is shown as "not known" and decides nothing.
+
+The PR comment adds one line when every budget is within ("All 60 budget checks on 30 cases are within their limits."), or a table of those that are not: case, metric, limit, this check, the reference, and the result. The report and `tg serve` show every case's budget table, and `summary.json` and `check.json` carry the rows. A rules file with `budget:` needs trajectory-gate after 1.0.0; in CI, use the Action at `@main` until the `v1` tag moves (the v1 release rejects the unknown key, as it rejects any).
+
 ## A conversation
 
 <img src="docs/conversation.png" alt="A two-turn conversation case: the route diagram has a dashed rule where the user spoke again, labelled user 1 and user 2, and the divergence sentence names the user turn" width="760">
@@ -425,6 +455,7 @@ The design was reviewed against the state of the field in November 2026 before t
 | Tool results served from the recording | Plus faults a case declares (timeout, rate limit, error) at a given call, with what the agent must then do | Recorded results never fail, so error handling went untested. |
 | Repeats up to a threshold | Escalation stops as soon as the verdict cannot change, and the runs saved are reported | Cost per pull request; the verdicts are those of running every repeat. |
 | — | An "Add it to your CI" page on the Pages site that writes the workflow and rules file from four answers, with the cost on the visitor's key | Adopting the gate should not start with reading the docs. The released Action has no runs input, so runs per case go in the rules file, which v1 reads. |
+| — | Budgets per case: ceilings per run, and rises judged on the median against the calibrated median and spread | The same route can cost twice as much or loop longer; the data was already recorded, and a rise inside the approved build's own spread is inconclusive rather than a false alarm. |
 | — | A hosted try-it (`tg serve` in public mode): the stand-in with no key, or the visitor's own key with an estimate, the spend as it runs and a cap | Geetam asked on 2026-11-30 for the projects to be usable live; a reviewer should see a check run without installing anything, and no visitor may spend his key. |
 
 ## Status
