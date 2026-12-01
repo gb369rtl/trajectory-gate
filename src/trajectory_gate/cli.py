@@ -11,6 +11,7 @@
     tg import     run.jsonl --case NAME --cases cases/  turn a Claude Code, Codex or OTel run into a case
     tg run-cli    --engine claude-code|codex --workspace DIR   run your own coding-agent CLI on each case, a fresh copy each run
     tg check      --from-runs runs/        judge runs made elsewhere (tg run-cli, tg import) instead of replaying
+    tg migrate    --from M1 --to M2 --runs 10   every case on both models: which moved, and where they left the route
     tg mcp-proxy  --record F -- <server> | --replay F   record an MCP session into a case, or answer from one
     tg mcp-tools  --against F -- <server>  the server's tool definitions against the approved recording's
     tg import-otel trace.jsonl --case NAME --cases cases/   turn a trace into a case
@@ -456,6 +457,93 @@ def cmd_mcp_tools(args: argparse.Namespace) -> int:
     return 1 if "breaking" in kinds or (args.strict and "description" in kinds) else 0
 
 
+def cmd_migrate(args: argparse.Namespace) -> int:
+    from . import migrate
+    from .gate import calibrate
+    from .rules import Rules
+
+    cases_dir = Path(args.cases)
+    _recordings(cases_dir)
+    suite = _suite(args)
+    runs_mode = bool(args.from_runs or args.to_runs)
+    if runs_mode:
+        if not (args.from_runs and args.to_runs):
+            raise Unready("--from-runs and --to-runs name the two folders of runs to compare; give both")
+        for folder in (args.from_runs, args.to_runs):
+            if not Path(folder).is_dir():
+                raise Unready(f"no runs folder at {folder}")
+        target = None
+    else:
+        if not (args.from_model and args.to_model):
+            raise Unready("--from and --to name the two models, as provider:model (or compare runs made elsewhere with --from-runs and --to-runs)")
+        target = _target(args.agent)
+        before = os.environ.get("TG_MODEL")
+        try:
+            for spec in (args.from_model, args.to_model):
+                os.environ["TG_MODEL"] = spec
+                _ready_agent(target)
+        finally:
+            if before is None:
+                os.environ.pop("TG_MODEL", None)
+            else:
+                os.environ["TG_MODEL"] = before
+    report, new_sides = migrate.run(cases_dir, alpha=args.alpha, suite=suite, workers=args.workers, a=args.from_model, b=args.to_model,
+                                    factory=target.agent if target else None, runs=args.runs,
+                                    from_runs=Path(args.from_runs) if runs_mode else None, to_runs=Path(args.to_runs) if runs_mode else None)
+    out = Path(args.out)
+    migrate.write(report, out)
+    print(migrate.markdown(report))
+    print(f"report: {out / 'migration.md'}, {out / 'migration.html'}, {out / 'migration.json'}")
+    approve = set(args.approve or [])
+    unknown = approve - {r["case"] for r in report["cases"]}
+    if unknown:
+        raise Unready(f"no case called {', '.join(sorted(unknown))} in {cases_dir}")
+    if args.approve_moved:
+        approve |= {r["case"] for r in report["cases"] if r["moved"] != "same"}
+    for case in sorted(approve):
+        approved, side = new_sides[case]
+        path = cases_dir / f"{case}.yaml"
+        if runs_mode:
+            rec = migrate.representative(side)
+            if rec is None:
+                print(f"{case}: no runs on the new side to promote")
+                continue
+            rec.case = case
+            rec.source = {**rec.source, "repeat": None}
+        else:
+            rules = Rules.for_recording(path, suite)
+            before = os.environ.get("TG_MODEL")
+            os.environ["TG_MODEL"] = args.to_model
+            try:
+                rec = record_case(target.agent(), case, approved.inputs if approved.is_conversation else approved.input_text,
+                                  target.live_tools(), faults=rules.faults)
+            finally:
+                if before is None:
+                    os.environ.pop("TG_MODEL", None)
+                else:
+                    os.environ["TG_MODEL"] = before
+        rec.save(path)
+        print(f"approved on {report['to']['label']}: {case:<28} {route_line(rec) or '(no tool calls)'}")
+    if args.calibrate_new:
+        before = os.environ.get("TG_MODEL")
+        if not runs_mode:
+            os.environ["TG_MODEL"] = args.to_model
+        try:
+            done = calibrate(cases_dir, target.agent if target else None, runs=args.calibrate_runs, workers=args.workers,
+                             build=os.environ.get("GITHUB_SHA", ""), suite=suite, from_runs=Path(args.to_runs) if runs_mode else None)
+        finally:
+            if not runs_mode:
+                if before is None:
+                    os.environ.pop("TG_MODEL", None)
+                else:
+                    os.environ["TG_MODEL"] = before
+        print(f"recalibrated {len(done)} case(s) on {report['to']['label']}")
+    if approve:
+        print("Review the re-recorded cases and the new baselines like code before you commit them.")
+    left = [r["case"] for r in report["cases"] if r["moved"] == "regressed" and r["case"] not in approve]
+    return 1 if left else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="tg", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -544,6 +632,22 @@ def main(argv: list[str] | None = None) -> int:
     ia.add_argument("--model", help="provider model id, when the file does not say (codex exec)")
     ia.add_argument("--workspace", help="the run's working folder, written as $WORKSPACE (default: the cwd the run reports)")
     ia.set_defaults(func=cmd_import_any)
+    mg = sub.add_parser("migrate", help="run every case on the old and the new model and report, case by case, which moved and where")
+    common(mg)
+    mg.add_argument("--from", dest="from_model", help="the model you use now, as provider:model (sets TG_MODEL for its runs)")
+    mg.add_argument("--to", dest="to_model", help="the model to move to, as provider:model")
+    mg.add_argument("--runs", type=int, default=10, help="runs per case per model (default 10)")
+    mg.add_argument("--from-runs", help="instead of replaying: a folder of runs made on the old model (tg run-cli --model)")
+    mg.add_argument("--to-runs", help="instead of replaying: a folder of runs made on the new model")
+    mg.add_argument("--rules", help="a rules file for every case, as for tg check")
+    mg.add_argument("--alpha", type=float, default=0.05, help="for 'reliably regressed', Holm-corrected across the cases (default 0.05)")
+    mg.add_argument("--workers", type=int, default=5)
+    mg.add_argument("--out", default="tg-migration", help="folder for migration.md, migration.json and migration.html")
+    mg.add_argument("--approve", action="append", help="re-record this case on the new model (repeatable)")
+    mg.add_argument("--approve-moved", action="store_true", help="re-record every case that moved on the new model")
+    mg.add_argument("--calibrate-new", action="store_true", help="afterwards, measure every case's baseline on the new model")
+    mg.add_argument("--calibrate-runs", type=int, default=30, help="runs per case for --calibrate-new (default 30)")
+    mg.set_defaults(func=cmd_migrate)
     mp = sub.add_parser("mcp-proxy", help="between an MCP client and a stdio server: record the session into a case, or replay one with no server")
     mp.add_argument("--record", help="write the session to this recording when the client disconnects")
     mp.add_argument("--replay", help="answer the client from this recording; no server is started")
