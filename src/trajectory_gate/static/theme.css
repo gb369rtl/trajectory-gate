@@ -56,6 +56,11 @@ table.flaky td{vertical-align:top;padding-top:6px;padding-bottom:6px;height:auto
 table.flaky td.seq{white-space:nowrap}
 table.flaky td.seq span{margin-right:6px;font-size:15px}
 
+/* A case's budgets */
+table.budget{margin:8px 0 12px;min-width:560px}
+table.budget caption{text-align:left;font-weight:600;font-size:13px;line-height:20px;color:var(--ink-2);padding:0 6px}
+table.budget td{height:auto;padding-top:6px;padding-bottom:6px}
+
 /* Cases in the static report */
 details.case{border-top:2px solid var(--ink);padding:12px 0 24px}
 details.case>summary{cursor:pointer;font-size:20px;line-height:28px;font-weight:700;overflow-wrap:anywhere}

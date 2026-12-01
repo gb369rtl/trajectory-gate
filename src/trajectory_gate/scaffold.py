@@ -49,6 +49,12 @@ order: []            # e.g. [[check_policy, issue_refund]]: left before right, w
 #   | {{approx: 0.01}} | {{ref: lookup_order.arguments.order_id}} (the value must come from that call)
 arguments:
   "*.note": ignore   # free-text notes are worded differently from run to run
+
+# Budgets per run (trajectory-gate after 1.0.0; in CI, the Action at @main until v1 moves):
+#   a ceiling {{max: N}} fails a case on any run over it; a rise "+15%" is judged on the
+#   median of its runs against the calibrated median (tg calibrate), or the recording.
+#   Metrics: tokens, turns, tool_calls, latency_ms (model time), cost_usd, calls.<tool>
+# budget: {{turns: {{max: 12}}, tokens: "+25%"}}
 """
 
 WORKFLOW = """\

@@ -18,6 +18,7 @@ from .viewer import (
     QUARANTINE_TAG,
     STATE_WORD,
     args_text,
+    budget_html,
     code_html,
     csp_meta,
     diff_lines,
@@ -402,6 +403,8 @@ def _rules_dl(v: View, case: str, rules: Rules | None, rules_error: str | None) 
         rows.append(("Arguments", "<br>".join(f"<span class='mono'>{esc(k)}</span>: {esc(r if isinstance(r, str) else args_text(r))}" for k, r in rules.arguments.items())))
     if rules.faults:
         rows.append(("Faults", "<br>".join(esc(f.describe()) for f in rules.faults)))
+    if rules.budget:
+        rows.append(("Budget", "<br>".join(f"<span class='mono'>{esc(x.metric)}</span> {esc(x.text)}" for x in rules.budget)))
     if rules.verdict:
         rows.append(("Verdict", esc(args_text(rules.verdict))))
     b = rules.baseline
@@ -439,7 +442,7 @@ def case_page(v: View, case: str, found: Any, result: dict[str, Any] | None, rul
         why = "".join(f"<li>{code_html(x)}</li>" for x in result["violations"] + result["explain"])
         parts.append(
             f"<section><h2>Last check</h2><p>{esc(result['reason']) if result['reason'] else 'Every run followed the approved route.'}</p>"
-            + notes_html(result) + (f"<ul class='why'>{why}</ul>" if why else "") + legend([result]) + (route_svg(result) if result["routes"] or result["approved"] else "") + "</section>")
+            + notes_html(result) + (f"<ul class='why'>{why}</ul>" if why else "") + budget_html(result) + legend([result]) + (route_svg(result) if result["routes"] or result["approved"] else "") + "</section>")
     else:
         parts.append("<section><h2>Last check</h2><p>This recording was not in the last check. Run the check to replay it.</p></section>")
     if rec and rec.is_conversation:
