@@ -1,0 +1,51 @@
+# Before a model is retired, run every case on the old and the new model and see, case by case,
+# which routes moved and where, with a test that tells a real regression from noise.
+# Started by hand (Actions > model-migration > Run workflow); the report lands in the job summary
+# and as an artifact. It re-records nothing: approve moved cases locally with
+# tg migrate --approve-moved --calibrate-new, review the diff, and commit it.
+#
+# Uses trajectory-gate's main branch: tg migrate is not in the v1.0.0 release.
+name: model-migration
+
+on:
+  workflow_dispatch:
+    inputs:
+      from:
+        description: The model you use now, as provider:model
+        default: anthropic:claude-opus-4-5
+      to:
+        description: The model to move to, as provider:model
+        default: anthropic:claude-opus-5-5
+      runs:
+        description: Runs per case per model
+        default: "10"
+
+permissions:
+  contents: read
+
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+      - name: Run every case on both models
+        id: migrate
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          TG_FROM: ${{ inputs.from }}
+          TG_TO: ${{ inputs.to }}
+          TG_RUNS: ${{ inputs.runs }}
+        run: |
+          status=0
+          uv run --with git+https://github.com/gb369rtl/trajectory-gate@main tg migrate \
+            --agent my_agent.gate --cases cases --rules trajectory-rules.yaml \
+            --from "$TG_FROM" --to "$TG_TO" --runs "$TG_RUNS" --out tg-migration || status=$?
+          cat tg-migration/migration.md >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: model-migration
+          path: tg-migration

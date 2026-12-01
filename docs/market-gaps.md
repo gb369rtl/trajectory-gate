@@ -93,3 +93,24 @@ SDK's client and server (a dev dependency only).
 **Still open.** Streamable HTTP is not proxied (stdio only). Cursor's snippet is not given (its docs redirect).
 Server-initiated requests (elicitation, sampling) pass through when recording but are not replayed. A replay
 answers what was recorded; a server whose answers depend on time or state needs ignored fields in a rules file.
+
+## 5. Model migration
+
+**The gap.** Retirements are dated: Claude Sonnet 4.5 on 2026-11-30, OpenAI `o3`/`gpt-5` on 2026-12-11,
+GPT-4o/4.1 on 2027-01-14, Claude Opus 4.5 on 2027-01-22 ([Anthropic](https://platform.claude.com/docs/en/about-claude/model-deprecations),
+[OpenAI](https://developers.openai.com/api/docs/deprecations.md)). Aggregate gains of up to 7.3 points held up to 8.3%
+of items that reliably regressed ([arXiv 2608.17719](https://arxiv.org/abs/2608.17719)); a Sonnet 5 to 5.5 move showed
+route and argument regressions a judge and embeddings missed ([EvalShift](https://www.evalshift.dev/blog/llm-regression-testing-model-upgrade));
+users ask to compare "two real execution traces against each other ... across model upgrades"
+([deepeval #3019](https://github.com/confident-ai/deepeval/issues/3019)). Platforms compare scores; EvalShift (17 stars)
+is the one tool with paired tool-call diffs.
+
+**Built.** `tg migrate`: every case on both models (or two folders of runs made elsewhere), a per-case report
+(runs matching each side, moved as regressed/improved/changed/same by a one-sided Fisher exact test with Holm's
+correction, where the new model left the route, new and dropped tools, changed argument values, runs with no tool
+call, token and cost change), markdown, JSON and HTML with route diagrams, and explicit bulk approval
+(`--approve`, `--approve-moved`) and recalibration (`--calibrate-new`). An example Actions workflow runs it by hand.
+Tests: [tests/test_migrate.py](../tests/test_migrate.py).
+
+**Still open.** Not run on a real model pair here (the remaining budget is kept for one smoke run at most); the
+deltas compare medians without a test of their own; more than two models in one report is not supported.
