@@ -77,6 +77,9 @@ table.study .bl{color:var(--rule)}
 .landing .replays{grid-column:1/9;margin-top:40px}
 .landing .replays .after-h{margin:0 0 4px}
 .landing .own{grid-column:1/9;margin-top:40px}
+.landing .yours{grid-column:1/-1;max-width:960px}
+.yours h3{font-size:17px;line-height:24px;margin:24px 0 4px}
+.yours .label{margin:12px 0 4px;color:var(--ink-2);font-size:14px}
 
 /* Add it to your CI */
 .ci .lede{max-width:70ch}

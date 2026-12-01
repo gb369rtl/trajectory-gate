@@ -521,8 +521,47 @@ def landing(records: dict[str, dict[str, Any]], url: str = "") -> str:
         f"<pre class='code'>git clone {REPO}\ncd trajectory-gate\ndocker compose up --build</pre>"
         "<p>Then open <span class='mono'>http://127.0.0.1:8070/</span>: the viewer over the bundled recordings, with Run check "
         "working on the rule-based stand-in and no key needed. With a provider key set, the sample agent replays on a real model. "
-        f"<a href='{QUICK_START}'>Quick start</a>.</p></section>")
+        f"<a href='{QUICK_START}'>Quick start</a>.</p></section>"
+        + own_tool())
     return site_frame("A regression gate for agents in CI", body, root="", active="home", kind="landing")
+
+
+FROM_MAIN = f"uvx --from git+{REPO}"
+PROXY_ARGS = ["--from", f"git+{REPO}", "tg", "mcp-proxy", "--replay", "cases/refund.yaml"]
+
+
+def own_tool() -> str:
+    """The front door's "Use it with your own AI tool": gate a coding-agent setup, and put the MCP proxy in a client."""
+    args = ", ".join(json.dumps(a) for a in PROXY_ARGS[:2]) + ",\n               \"" + '", "'.join(PROXY_ARGS[2:]) + '"'
+    mcp_json = '{\n  "mcpServers": {\n    "orders": {\n      "command": "uvx",\n      "args": [' + args + "]\n    }\n  }\n}"
+    toml = "[mcp_servers.orders]\ncommand = \"uvx\"\nargs = [" + ", ".join(json.dumps(a) for a in PROXY_ARGS) + "]"
+    return (
+        "<section class='own yours' id='your-own-ai-tool' aria-labelledby='yours-h'><h2 id='yours-h'>Use it with your own AI tool</h2>"
+        "<p class='after-h'>Gate the coding agent you already use, and the MCP servers it calls. Everything runs on your machine or "
+        "your CI, with your own CLI and your own key; nothing here is hosted. These need trajectory-gate's main branch, after the "
+        "v1.0.0 release.</p>"
+        "<h3>Gate a Claude Code or Codex setup</h3>"
+        "<p>A change to <span class='mono'>CLAUDE.md</span>, a skill, a hook or an MCP config: your own CLI runs each case in a "
+        "fresh copy of a fixture workspace, and the gate judges the routes with the same rules, baselines and verdicts. The "
+        "<span class='mono'>claude-code</span> rule pack checks that each edit of a file follows a read of it and that your "
+        "skills fire.</p>"
+        f"<pre class='code'>{esc(FROM_MAIN)} tg run-cli --engine claude-code \\\n    --workspace agent-fixture --cases agent-cases --runs 5 --out runs\n"
+        f"{esc(FROM_MAIN)} tg check --cases agent-cases \\\n    --rules agent-rules.yaml --from-runs runs</pre>"
+        "<p>It says how the runs will be billed before the first one starts: an <span class='mono'>ANTHROPIC_API_KEY</span> in your "
+        "shell is not passed on unless you add <span class='mono'>--bill-api-key</span>, it never reads a login or credential file, "
+        "and in CI it runs only on an API key. <span class='mono'>--engine codex</span> works the same way. "
+        f"<a href='{REPO}/blob/main/docs/coding-agents.md'>The recipe</a>.</p>"
+        "<h3>Record and replay an MCP server</h3>"
+        "<p>In front of a stdio server, <span class='mono'>tg mcp-proxy --record cases/refund.yaml -- &lt;server command&gt;</span> keeps "
+        "the session as a case. In its place, <span class='mono'>--replay</span> answers every call from that recording with no "
+        "server, the same way each time. <span class='mono'>tg mcp-tools --against cases -- &lt;server command&gt;</span> flags a tool "
+        "whose name, input schema or description changed since then, and the cases that use it.</p>"
+        f"<p class='label'>Claude Code: <span class='mono'>.mcp.json</span></p><pre class='code'>{esc(mcp_json)}</pre>"
+        f"<p class='label'>Codex: <span class='mono'>~/.codex/config.toml</span></p><pre class='code'>{esc(toml)}</pre>"
+        "<p class='label'>Antigravity: <span class='mono'>.agents/mcp_config.json</span>, the same <span class='mono'>mcpServers</span> "
+        "entry as Claude Code's.</p>"
+        "<p class='after-h'>Cursor's MCP documentation now redirects to xAI's Grok Build, so no Cursor snippet is given until it "
+        f"can be checked. <a href='{REPO}#record-and-replay-an-mcp-server'>The MCP proxy</a>.</p></section>")
 
 
 def ci(root: Path, url: str) -> str:
