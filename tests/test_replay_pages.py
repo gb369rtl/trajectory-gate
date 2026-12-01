@@ -242,3 +242,19 @@ def test_the_landing_page_says_how_few_catches_were_on_a_broken_case(site):
     assert (caught, on_broken) == (7, 1)
     landing = (site / "index.html").read_text(encoding="utf-8")
     assert landing.count("only 1 of the 7 on a case the change broke") == 2  # the study's line and the Measured tile
+
+
+def test_the_front_door_says_how_to_use_it_with_your_own_ai_tool(site):
+    text = (site / "index.html").read_text(encoding="utf-8")
+    start = text.index("id='yours-h'>Use it with your own AI tool")
+    assert start > text.index("id='own-h'>Run it yourself")
+    section = text[start:text.index("</section>", start)]
+    for words in ("tg run-cli --engine claude-code", "--from-runs runs", "--bill-api-key", "never reads a login or credential file",
+                  "tg mcp-proxy --record", "--replay", "tg mcp-tools --against", "[mcp_servers.orders]", "&quot;mcpServers&quot;",
+                  "Antigravity", "main branch", "Cursor"):
+        assert words in section, words
+    assert "trajectory-gate@main" not in section  # the released Action is still the one the page offers
+    import html as _html
+    import re as _re
+    snippet = _html.unescape(_re.search(r"<pre class='code'>(\{.*?)</pre>", section, _re.S).group(1))
+    assert json.loads(snippet)["mcpServers"]["orders"]["args"][-4:] == ["tg", "mcp-proxy", "--replay", "cases/refund.yaml"]

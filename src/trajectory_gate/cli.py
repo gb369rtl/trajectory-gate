@@ -11,6 +11,8 @@
     tg import     run.jsonl --case NAME --cases cases/  turn a Claude Code, Codex or OTel run into a case
     tg run-cli    --engine claude-code|codex --workspace DIR   run your own coding-agent CLI on each case, a fresh copy each run
     tg check      --from-runs runs/        judge runs made elsewhere (tg run-cli, tg import) instead of replaying
+    tg mcp-proxy  --record F -- <server> | --replay F   record an MCP session into a case, or answer from one
+    tg mcp-tools  --against F -- <server>  the server's tool definitions against the approved recording's
     tg import-otel trace.jsonl --case NAME --cases cases/   turn a trace into a case
     tg serve      --cases cases/           browse recordings and the last check, run it, on http://127.0.0.1:8070/
                   [--public]               the hosted try-it for visitors (PUBLIC_MODE=1): the stand-in or their own key
@@ -410,6 +412,50 @@ def cmd_run_cli(args: argparse.Namespace) -> int:
     return 1 if unread else 0
 
 
+def _server(args: argparse.Namespace) -> list[str]:
+    return [x for x in (args.server or []) if x != "--"] if args.server else []
+
+
+def cmd_mcp_proxy(args: argparse.Namespace) -> int:
+    from .mcp_proxy import ProxyError, record, replay
+
+    try:
+        if args.record and not args.replay:
+            return record(_server(args), Path(args.record), case=args.case, prompt=args.prompt or "",
+                          prefix=f"mcp__{args.server_name}__" if args.server_name else "", against=Path(args.against) if args.against else None)
+        if args.replay and not args.record:
+            return replay(Path(args.replay), trace=Path(args.trace) if args.trace else None, rules=Path(args.rules) if args.rules else None)
+    except ProxyError as exc:
+        raise Unready(str(exc)) from None
+    raise Unready("use --record FILE -- <server command>, or --replay FILE")
+
+
+def cmd_mcp_tools(args: argparse.Namespace) -> int:
+    from .mcp_proxy import ProxyError, affected, approved_tools, diff_tools, list_tools
+
+    try:
+        approved = approved_tools(Path(args.against))
+        if not _server(args):
+            raise ProxyError("give the server's command after --, e.g. tg mcp-tools --against cases -- python server.py")
+        init, tools = list_tools(_server(args))
+    except ProxyError as exc:
+        raise Unready(str(exc)) from None
+    changes = diff_tools(approved, tools)
+    name = (init.get("serverInfo") or {}).get("name") or "the server"
+    print(f"{name}: {len(tools)} tool(s) now, {len(approved)} in the approved recording(s)")
+    for c in changes:
+        print(f"{c.kind:<12} {c.tool}: {c.detail}")
+    for tool, cases in affected(Path(args.against), changes).items():
+        print(f"{tool} is used by {len(cases)} case(s): {', '.join(cases) or 'none'}")
+    if not changes:
+        print("tool definitions unchanged")
+    else:
+        write_step_summary("\n".join(["**MCP tool changes since the approved recording**", ""]
+                                      + [f"- {c.kind}: `{c.tool}` {c.detail}" for c in changes]) + "\n")
+    kinds = {c.kind for c in changes}
+    return 1 if "breaking" in kinds or (args.strict and "description" in kinds) else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="tg", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -498,6 +544,22 @@ def main(argv: list[str] | None = None) -> int:
     ia.add_argument("--model", help="provider model id, when the file does not say (codex exec)")
     ia.add_argument("--workspace", help="the run's working folder, written as $WORKSPACE (default: the cwd the run reports)")
     ia.set_defaults(func=cmd_import_any)
+    mp = sub.add_parser("mcp-proxy", help="between an MCP client and a stdio server: record the session into a case, or replay one with no server")
+    mp.add_argument("--record", help="write the session to this recording when the client disconnects")
+    mp.add_argument("--replay", help="answer the client from this recording; no server is started")
+    mp.add_argument("--trace", help="replay: write what the client did to this run file, for tg check --from-runs")
+    mp.add_argument("--rules", help="replay: a rules file whose ignored argument fields are left out of the lookup")
+    mp.add_argument("--case", help="record: the case's name (default: the file's name)")
+    mp.add_argument("--prompt", help="record: the task the agent was given, kept as the case's input")
+    mp.add_argument("--server-name", help="record: name tools mcp__<name>__<tool>, as Claude Code does")
+    mp.add_argument("--against", help="record: note tool-definition changes since this approved recording")
+    mp.add_argument("server", nargs=argparse.REMAINDER, help="-- the server's command and arguments (record)")
+    mp.set_defaults(func=cmd_mcp_proxy)
+    mt = sub.add_parser("mcp-tools", help="ask a stdio MCP server for its tools and compare them with the approved recordings")
+    mt.add_argument("--against", required=True, help="an approved recording, or a cases folder")
+    mt.add_argument("--strict", action="store_true", help="exit 1 on a reworded description too, not only on a breaking change")
+    mt.add_argument("server", nargs=argparse.REMAINDER, help="-- the server's command and arguments")
+    mt.set_defaults(func=cmd_mcp_tools)
     rc = sub.add_parser("run-cli", help="run your own Claude Code or Codex on each case, in a fresh copy of a fixture workspace each run")
     rc.add_argument("--engine", required=True, choices=["claude-code", "codex"])
     rc.add_argument("--workspace", required=True, help="the fixture folder each run gets a fresh copy of (CLAUDE.md, .claude/, .mcp.json, code)")

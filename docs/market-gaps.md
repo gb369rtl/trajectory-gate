@@ -73,3 +73,23 @@ fixtures follow the documented shapes, and Codex documents only some item fields
 undocumented (matched as `skill|command`). Runs made elsewhere are not escalated: an undecided case needs more
 runs by hand. Replaying Claude Code's own tools from a recording (a PostToolUse hook) is not built; the MCP proxy
 (next) covers MCP tools.
+
+## 4. An MCP record/replay proxy, and a gate on changed tool definitions
+
+**The gap.** MCP flows are the hardest to test without spending tokens: "the HTTP calls may not even originate
+from your code" ([Ask HN](https://news.ycombinator.com/item?id=46497490)). A renamed parameter or a reworded
+description breaks agents with every test green, and "the MCP spec doesn't have tool versioning"
+([mcp-recorder](https://news.ycombinator.com/item?id=47274100)); tool descriptions change behaviour
+([Anthropic](https://www.anthropic.com/engineering/writing-tools-for-agents)). Protocol cassettes exist
+(mcp-recorder, regrip); none feeds a route gate.
+
+**Built.** `tg mcp-proxy --record` (a transparent stdio relay that writes the session as a case, with the server's
+tool definitions), `--replay` (answers from the recording with no server, misses marked, `--trace` for
+`tg check --from-runs`), `tg mcp-tools` and `--record --against` (breaking, additive and description changes,
+and the cases that use a changed tool). Config snippets for Claude Code, Codex and Antigravity on the front door
+and in the README. Tests: [tests/test_mcp_proxy.py](../tests/test_mcp_proxy.py), with the official MCP Python
+SDK's client and server (a dev dependency only).
+
+**Still open.** Streamable HTTP is not proxied (stdio only). Cursor's snippet is not given (its docs redirect).
+Server-initiated requests (elicitation, sampling) pass through when recording but are not replayed. A replay
+answers what was recorded; a server whose answers depend on time or state needs ignored fields in a rules file.
