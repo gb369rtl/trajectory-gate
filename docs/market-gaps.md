@@ -137,3 +137,26 @@ by each framework's own code, and Harbor's validator accepts the ATIF one. Tests
 agents are judged on runs made elsewhere (`--from-runs`), not replayed with stubbed tools: an in-process tool hook
 per framework (the notes' `wrap(agent)` idea) is not built. CrewAI is not covered. LangGraph's streamed `updates`
 chunks are not read, only the message list.
+
+## 7. Approve from the pull request, JUnit XML, and a zero-model tier
+
+**The gap.** Approving a new baseline is ad hoc everywhere: delete and re-record
+([LangChain](https://docs.langchain.com/oss/langchain/test/integration-testing)), an approve prompt in a CLI
+([AgentSnap](https://github.com/iamfaham/AgentSnap)), or a branch-latest default (Braintrust); snapshot conventions
+rewrite goldens only on purpose ([Daatan/retro #1103](https://github.com/Daatan/retro/pull/1103),
+[agent-profile-kit #421](https://github.com/kenneth-liao/agent-profile-kit/pull/421)). JUnit output is what GitLab,
+Jenkins and Buildkite show, and other gates read it ([ARCI](https://github.com/ajaysurya1221/agent-reliability-ci)).
+Fork pull requests get no secrets, and every rerun "adds token cost" ([Ask HN](https://news.ycombinator.com/item?id=46497490));
+eight or more "llm-cassette" projects appeared in 2026, none inside a gate.
+
+**Built.** `tg approve` (named or failing cases, re-recorded or promoted from runs made elsewhere, with a commit
+message of each route change) and a `/tg approve` comment or `tg-approve` label workflow (write access checked by
+the API, same-repository branches only, the commit that was asked about, case names only, no force push, a
+comment back); `tg check --junit` and the Action's `junit` input; `tg check --tier cassette` and the Action's `tier`
+input, with a forks workflow, valid only while prompt, tools and model hashes match. Tests:
+[test_approve.py](../tests/test_approve.py), [test_junit.py](../tests/test_junit.py), [test_cassette.py](../tests/test_cassette.py).
+
+**Still open.** The approve workflow is tested by its parts (the comment parser under bash, its structure), not run
+on GitHub here: it needs a repository with a gated agent and a secret. Pushes made with the workflow's token do not
+start the check again (GitHub's rule), so the comment asks for a re-run. The cassette tier needs a `ToolAgent`; an
+agent that calls its model some other way gets "needs a live run".
