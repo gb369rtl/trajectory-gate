@@ -116,12 +116,12 @@ class ToolAgent:
     def run(self, input_text: str, tools: ToolHost, *, history: list[Any] | None = None) -> AgentRun:
         """Answer one user message, after `history` (the messages of the conversation so far) if there is one."""
         messages: list[Any] = [*(history or []), UserMessage(input_text)]
-        usage = Usage(cost_usd=0.0, cost_source="price_table")
+        usage: Usage | None = None  # not seeded with a zero: Usage(cost_usd=0.0) counts as an API bill, which would turn local calls "mixed"
         served = None
         model_ms = 0.0
         for turn in range(1, self.max_turns + 1):
             resp = self.llm.complete(system=self.system_prompt, messages=messages, tools=self.tool_specs, effort=self.effort, max_tokens=4000)
-            usage = usage + resp.usage
+            usage = resp.usage if usage is None else usage + resp.usage
             served = resp.model or served
             model_ms += resp.latency_ms or 0.0
             messages.append(resp.message)
@@ -133,7 +133,7 @@ class ToolAgent:
                 ok, value = tools.call(c.id, c.name, dict(c.arguments))
                 results.append(ToolResult(c.id, c.name, value if isinstance(value, str) else _json(value), not ok))
             messages.append(ToolResultsMessage(tuple(results)))
-        return AgentRun("", "max_turns", usage, self.max_turns, served, messages, latency_ms=model_ms)
+        return AgentRun("", "max_turns", usage or Usage(cost_usd=0.0, cost_source="price_table"), self.max_turns, served, messages, latency_ms=model_ms)
 
     def describe(self) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
         """The agent, model and tool sections of a recording."""
@@ -211,6 +211,8 @@ def usage_record(run: Any, wall_ms: float, turns: list[Turn]) -> dict[str, Any]:
         model_ms = max(wall_ms - tool_ms, 0.0)
     return {"input_tokens": u.input_tokens, "output_tokens": u.output_tokens, "cache_read_input_tokens": u.cache_read_tokens,
             **({"cache_creation_input_tokens": u.cache_write_tokens} if u.cache_write_tokens else {}), "cost_usd": u.cost_usd,
+            # Only said when it is not an API bill, so recordings of API runs are unchanged: "local" is a model the user runs.
+            **({"billing": u.billing} if u.billing != "api" else {}),
             "model_turns": getattr(run, "turns_used", None), "model_latency_ms": round(model_ms, 1)}
 
 

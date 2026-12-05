@@ -192,12 +192,24 @@ def comment(result: SuiteResult, *, rerecord: str = "uv run tg record --case <ca
     lines += flaky_section(flaky, cases_dir=cases_dir)
     if details_url:
         lines += ["", f"[Full diagram for every case]({details_url})"]
-    cost = [v.cost_usd for v in result.verdicts]
     runs = sum(v.repeats for v in result.verdicts)
-    cost_text = f"${sum(cost):.2f}" if cost and all(c is not None for c in cost) else "cost not known"
+    cost_text = cost_line(result.verdicts)
     saved = f" · {result.saved} more not needed: stopped once the verdict could not change" if result.saved else ""
     lines += ["", f"<sub>{runs} {result.source} across {len(result.verdicts)} cases{saved} · {cost_text} · alpha {result.alpha}</sub>"]
     return "\n".join(lines) + "\n"
+
+
+def cost_line(verdicts: list[CaseVerdict]) -> str:
+    """What the check cost, for the comment's last line. A run on a local model has no bill, and the line says so."""
+    if not verdicts:
+        return "cost not known"
+    kinds = {v.billing for v in verdicts}
+    if kinds == {"local"}:
+        return "local model, no API cost"
+    cost = [v.cost_usd for v in verdicts]
+    if any(c is None for c in cost):
+        return "cost not known"
+    return f"${sum(cost):.2f}" + (" for the API calls; local-model calls are free" if kinds & {"local", "mixed"} else "")
 
 
 def model_warning(result: SuiteResult) -> list[str]:
@@ -381,6 +393,7 @@ def case_record(v: CaseVerdict) -> dict[str, Any]:
         "mode": v.runs[0].comparison.mode if v.runs else None, "violations": v.violations, "p_value": v.p_value,
         "p_pass": v.p_pass, "baseline": v.baseline, "baseline_measured": v.baseline_measured, "pass_when": v.pass_when,
         "quarantined": v.quarantined, "model": v.model, "model_mismatch": v.model_mismatch, "notes": v.notes, "reason": v.reason, "cost_usd": v.cost_usd, "explain": _explain(v),
+        **({"billing": v.billing} if v.billing != "api" else {}),
         "approved": approved, "divergence": where, "inputs": v.inputs, "budget": v.budget,
         "runs": [{"run": r["run"], "matches": r["matches"], "route": of[r["run"]]} for r in runs], "routes": routes,
     }

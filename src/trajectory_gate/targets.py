@@ -13,10 +13,12 @@ import os
 import sys
 from typing import Any
 
+from .llm import check_endpoint
 from .llm.factory import KEY_VARS, has_credentials
 
 DEFAULT_AGENT = "trajectory_gate.sample.target"
 STAND_IN = "scripted"
+ENDPOINT_PROVIDERS = ("local", "compat")  # servers the user runs or points at, found by address rather than by key
 
 
 class TargetError(Exception):
@@ -56,17 +58,39 @@ def model_info(agent: Any) -> dict[str, Any]:
     model = getattr(llm, "model", None) or "unknown"
     stand_in = provider == STAND_IN
     label = f"{model}, a rule-based stand-in for a model" if stand_in else f"{provider}:{model}"
-    return {"provider": provider, "model": model, "stand_in": stand_in, "label": label}
+    info = {"provider": provider, "model": model, "stand_in": stand_in, "label": label}
+    if provider == "local":  # the user's own machine runs it: there is no bill, and the pages and the comment say so
+        info |= {"billing": "local", "label": f"{label} (local model, no API cost)"}
+    return info
 
 
 def missing_key(agent: Any) -> str | None:
-    """A sentence saying which key is missing, or None when the agent can call its model."""
-    provider = model_info(agent)["provider"]
+    """A sentence saying why the agent cannot call its model yet, or None when it can.
+
+    For most providers that is a missing key. For `local:` and `compat:` it is the server: the
+    endpoint is asked for its models (one short request, nothing is replayed), so "no local model
+    server at <url>" is said before a check starts rather than as a failure on every case.
+    """
+    info = model_info(agent)
+    provider = info["provider"]
+    if provider in ENDPOINT_PROVIDERS:
+        found = check_endpoint(provider, model=info["model"] if provider == "local" else None)
+        # A gateway need not offer GET /models, and chat can work without it: only a server that is not there,
+        # a key it refuses, or no address at all stops a compat check. A local server is expected to be Ollama-like.
+        if not found.ok and not (provider == "compat" and found.message.startswith("Something answers at")):
+            return found.message
+        return None
     if provider not in KEY_VARS or has_credentials(provider):
         return None
     names = " or ".join(KEY_VARS[provider])
     return (f"No key for {provider}: set {names}, or choose another provider with TG_MODEL=provider:model. "
             "To try the gate without a key, TG_MODEL=policy-bot runs the sample agent's rule-based stand-in.")
+
+
+def short_reason(why: str) -> str:
+    """The first sentence of `why` as a lowercase clause, for "running on the stand-in because ..."."""
+    first = why.split(". ")[0].rstrip(".")
+    return first[:1].lower() + first[1:]
 
 
 def check_meta(spec: str, target: Any, cases_dir: Any, rules_file: str | None, started_at: str) -> dict[str, Any]:

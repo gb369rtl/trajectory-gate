@@ -605,7 +605,7 @@ def create_app(limits: Limits = LIMITS) -> FastAPI:
 
 def scrub_environment() -> list[str]:
     """Remove every provider key (and the SDKs' own address overrides) from this process: visitors bring their own."""
-    names = [v for vs in KEY_VARS.values() for v in vs] + ["ANTHROPIC_BASE_URL", "OPENAI_BASE_URL"]
+    names = [v for vs in KEY_VARS.values() for v in vs] + ["ANTHROPIC_BASE_URL", "OPENAI_BASE_URL", "LOCAL_LLM_BASE_URL", "COMPAT_LLM_BASE_URL"]
     return [n for n in names if os.environ.pop(n, None) is not None]
 
 

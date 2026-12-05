@@ -160,3 +160,31 @@ input, with a forks workflow, valid only while prompt, tools and model hashes ma
 on GitHub here: it needs a repository with a gated agent and a secret. Pushes made with the workflow's token do not
 start the check again (GitHub's rule), so the comment asks for a re-run. The cassette tier needs a `ToolAgent`; an
 agent that calls its model some other way gets "needs a live run".
+
+## 8. A local or compatible model as the agent under test
+
+**The gap.** Every replay on a hosted model "adds token cost, nondeterminism, and slows iteration"
+([Ask HN](https://news.ycombinator.com/item?id=46497490)). The evidence for running the *agent under test* on a local
+model is thin: local models are wanted mainly as cheap judges ([EvalView](https://news.ycombinator.com/item?id=46305235)),
+which this gate does not use, and the search found no verified recipe for an Ollama-backed agent under test in GitHub
+Actions. Demand for no model at all (section 7's cassette tier) is clearer, so this was built last and small. The practical
+snags are known: a context window that is too small, and local models that loop or call the wrong tool
+([Ollama on context length](https://docs.ollama.com/context-length), which says agents need at least 64k;
+[its OpenAI compatibility page](https://docs.ollama.com/api/openai-compatibility): no `tool_choice`, context not
+settable through that API).
+
+**Built.** `TG_MODEL=local:<model>` (`LOCAL_LLM_BASE_URL`, Ollama's address by default, optional
+`LOCAL_LLM_API_KEY`) and `compat:<model>` (`COMPAT_LLM_BASE_URL`, `COMPAT_LLM_API_KEY`), from agentllm 244e241. Before a
+record, check, calibration or migration the gate asks the server for its models and stops with one sentence (no server
+at that address, the model not pulled, the key refused) before replaying anything; a local run is marked
+`billing: local` at a cost of 0 in the recording, the check record and the comment ("local model, no API cost"), a mix
+reads "$x for the API calls; local-model calls are free"; the front door and the README have a section with the 64k
+context note. Public mode removes the two addresses from its environment, and never offers either provider. Tests:
+[tests/test_local_models.py](../tests/test_local_models.py) (against a fake OpenAI-compatible server) and
+[tests/test_local.py](../tests/test_local.py) (agentllm's own).
+
+**Still open.** Not run against a real Ollama, LM Studio or vLLM here (installing a model server on the shared machine
+was out of bounds), only against the fake server with their documented quirks. Whether a given small model follows
+the sample agent's route reliably is unmeasured; the deviation rate on a local model is what `tg calibrate` is for.
+The 64k advice is the documentation's, and the gate does not read the server's context length, because the
+OpenAI-style API does not report it.
