@@ -23,6 +23,12 @@ inconclusive verdict while the median is inside the approved build's own 95th pe
 0.12% per budget with 5 runs). Rows in the PR comment, the report, `tg serve`, `summary.json` and `check.json`.
 Tests: [tests/test_budget.py](../tests/test_budget.py).
 
+**Hosted.** The hosted try-it offers them on the stand-in: a "chatty" build (a rule added, so every case keeps its route and
+uses one tool call more) passes the route comparison 30 of 30 and fails 30 of 30 with the sample rules' tool-call budget
+([examples/hosted-rules](../examples/hosted-rules), [tests/test_public_rules.py](../tests/test_public_rules.py)). Not on a
+visitor's key: the Haiku recordings were calibrated before budgets existed, so a rise over one recording's own value would
+be a guess about a real model's spread; only the argument rule is offered there.
+
 **Still open.** Budgets do not trigger the escalation to more runs that route deviations do; a rise that is
 inconclusive stays so until it is recalibrated or allowed more. Model time measured on a shared CI runner is
 noisy; its numbers here are not measured yet (shared machine).
@@ -42,6 +48,12 @@ paths outside the workspace, hosts not allowed; dotted, alternative and list pat
 `must_not_call` and `order`; keyed order on the same resource (read before edit of the same file); three packs
 (`coding-agent`, `claude-code`, `mcp-writes`) and `tg packs`. The report opens at the call that broke a rule.
 Tests: [tests/test_policy.py](../tests/test_policy.py), including 15 destructive and 8 ordinary commands.
+
+**Hosted.** The try-it's "sample rules" include `issue_refund` with `amount > 100` as a call pattern, on the stand-in and on a
+visitor's key; the drifted build's report opens at the refund call that broke it. Visitors choose between bundled rules files
+and cannot send their own. Hosted migration was not built: it replays every case on two models, which doubles a visitor's
+spend against the $0.50 cap and the five-case limit, and the stand-in has no second model to compare; `tg migrate` and its
+example workflow cover it for people who run it themselves.
 
 **Still open.** Text matching cannot see shell expansion (`$DIR` that turns out to be `/`); packs say so and are a
 regression check, not a sandbox. Invariants fail on one violation; a *rate* of a pattern (edits without a read

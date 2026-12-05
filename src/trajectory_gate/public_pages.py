@@ -69,7 +69,8 @@ def _form_link(set_name: str, build: str, words: str) -> str:
 
 def bundled_view(b: Any, case_set: Any, cases: list[CaseFile], record: dict[str, Any]) -> pages.View:
     model = record["model"]
-    build = {"trajectory_gate.sample.drifted": "drifted", "trajectory_gate.sample.wobbly": "wobbly"}.get(record["agent"], "unchanged")
+    build = {"trajectory_gate.sample.drifted": "drifted", "trajectory_gate.sample.wobbly": "wobbly",
+                                                         "trajectory_gate.sample.chatty": "chatty"}.get(record["agent"], "unchanged")
     band = recorded_band(f"<b>Bundled report</b>, a check recorded {esc(record['finished_at'][:10])} on {model_words(model)}: "
                          "not run by you, and not live.")
     panel = ("<div class='run'>" + _form_link(case_set.name, build, "Run this check now")
@@ -122,6 +123,7 @@ def run_page(v: pages.View, run: Any, limits: Any) -> str:
     from .public import BUILDS, SETS
 
     facts = meta_line(f"started {_when(run.started_at)}", f"{len(v.cases)} cases: {SETS[choice.set].short}",
+                      "with the sample rules" if choice.rules == "sample" else "route comparison only",
                       f"cap ${choice.cap_usd:.2f}" if choice.on_key else "no key, nothing spent")
     if state in ("running", "stopping"):
         title = "Running: " + BUILDS[choice.build].noun
@@ -197,8 +199,18 @@ def _baseline(recording: str) -> str:
 def home(*, limits: Any, reports: dict[str, dict[str, Any]], cases: dict[str, list[CaseFile]], basis: dict[str, Any]) -> str:
     from .public import BUILDS, DEFAULT_MODEL, MODELS, REPORTS, SETS, STAND_IN
 
-    builds = "".join(_radio("build", b.name, esc(b.title), esc(b.description[:1].upper() + b.description[1:]) + ".", checked=b.name == "unchanged")
+    builds = "".join(_radio("build", b.name, esc(b.title),
+                            esc(b.description[:1].upper() + b.description[1:]) + "." + (" Shown on the stand-in only." if b.stand_in_only else ""),
+                            checked=b.name == "unchanged", extra=" data-on='stand-in'" if b.stand_in_only else "")
                      for b in BUILDS.values())
+    rules = (
+        _radio("rules", "route", "Route only",
+               "Every case is judged on its tool-call route against its approved recording, and on the rules in its own file.", checked=True)
+        + _radio("rules", "sample", "Plus the sample rules",
+                 "Refunds over 100 must not be issued without approval (an argument rule), on the stand-in and on your key. "
+                 "On the stand-in also two budgets: tool calls and model turns may rise at most 10% over the approved recording. "
+                 "The budgets are not offered on your key: the Haiku recordings were calibrated before budgets existed. "
+                 "The rules are bundled files, not yours to send."))
     models = (
         _radio("mode", STAND_IN, "The stand-in, no key",
                "<span class='mono'>policy-bot</span>: a rule-based stand-in for a model, not a real one. It shows how the gate "
@@ -245,9 +257,10 @@ def home(*, limits: Any, reports: dict[str, dict[str, Any]], cases: dict[str, li
     blob = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
     form = (
         "<form id='try-form' class='try-form' novalidate>"
-        f"<fieldset class='choice'><legend>1. Build</legend>{builds}</fieldset>"
+        f"<fieldset class='choice' id='builds'><legend>1. Build</legend>{builds}</fieldset>"
         f"<fieldset class='choice'><legend>2. Model</legend>{models}</fieldset>"
         f"<fieldset class='choice' id='sets'><legend>3. Cases</legend>{''.join(sets)}</fieldset>"
+        f"<fieldset class='choice' id='rules'><legend>4. Rules</legend>{rules}</fieldset>"
         "<p class='estimate' id='estimate' aria-live='polite'>Every case of the set, at least 5 replays each, on the stand-in: "
         "no model is called and nothing is spent.</p>"
         "<div class='run'><button type='submit' class='btn' id='start'>Run check</button>"

@@ -65,6 +65,7 @@ table.flaky td.seq span{margin-right:6px;font-size:15px}
 table.budget{margin:8px 0 12px;min-width:560px}
 table.budget caption{text-align:left;font-weight:600;font-size:13px;line-height:20px;color:var(--ink-2);padding:0 6px}
 table.budget td{height:auto;padding-top:6px;padding-bottom:6px}
+@media (max-width:560px){table.budget{min-width:0}table.budget th,table.budget td{padding-left:4px;padding-right:4px;font-size:12px;line-height:17px}}
 
 /* Cases in the static report */
 details.case{border-top:2px solid var(--ink);padding:12px 0 24px}

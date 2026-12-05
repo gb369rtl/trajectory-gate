@@ -263,7 +263,7 @@ def test_choices_outside_the_limits_are_refused(fake):
         ({"cap_usd": 2.5}, "Set a cap from $0.01 to $2.00"),
         ({"cap_usd": "lots"}, "Set a cap"),
         ({"model": "claude-fable-5-2"}, "Choose the stand-in, or one of the Claude models"),
-        ({"build": "rm -rf /"}, "Choose one of the three builds"),
+        ({"build": "rm -rf /"}, "Choose one of the builds"),
         ({"set": "http://169.254.169.254/latest/meta-data/"}, "Choose one of the sets"),
         ({"set": "study", "cases": ["../../etc/passwd"]}, "not in that set"),
         ({"model": "stand-in"}, "choose a set that matches the model"),
