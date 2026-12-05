@@ -150,13 +150,15 @@ Keys come only from the environment; nothing reads or writes a key file, and no 
 | `OPENAI_API_KEY` | OpenAI models (`openai:<model id>`) | none |
 | `GEMINI_API_KEY` | Gemini models (`gemini:<model id>`) | none |
 | `OPENROUTER_API_KEY` | Any model through OpenRouter (`openrouter:<vendor>/<model id>`) | none |
+| `LOCAL_LLM_BASE_URL`, `LOCAL_LLM_API_KEY` | A model on your own machine (`local:<model>`: Ollama, LM Studio, llama.cpp, vLLM); [Run it on a local model](#run-it-on-a-local-model). The key is optional | `http://localhost:11434/v1` (Ollama); no key |
+| `COMPAT_LLM_BASE_URL`, `COMPAT_LLM_API_KEY` | Any other OpenAI-compatible endpoint (`compat:<model>`), such as a LiteLLM gateway; the address is required | none |
 | `TG_HOST`, `TG_PORT` | `tg serve` address when no flag is given | `127.0.0.1`, `8070` |
 | `TG_PR_NUMBER`, `GITHUB_TOKEN` | `tg check --comment` posts or updates the PR comment (the Action sets both) | none |
-| `PUBLIC_MODE` | `1` makes `tg serve` the hosted try-it ([Try it live](#try-it-live)): visitors bring their own key; provider keys in the environment are removed | unset |
+| `PUBLIC_MODE` | `1` makes `tg serve` the hosted try-it ([Try it live](#try-it-live)): visitors bring their own key; provider keys and the local and compat addresses in the environment are removed | unset |
 | `FORWARDED_ALLOW_IPS` | Public mode: which proxies' `X-Forwarded-For` and `X-Forwarded-Proto` to trust | `*` (the app is reached only through the proxy) |
 | `TG_ANTHROPIC_BASE_URL` | Public mode: a loopback address to send visitors' model calls to instead of api.anthropic.com, for tests or a local spending gate; anything else is refused | unset (api.anthropic.com) |
 
-**Models by role.** There is one model role: the agent under test, because the model is part of what the gate tests. The sample agent uses Claude Opus 5.5 (`claude-opus-5-5`) by default; the study's "weaker model" change moves it to Claude Haiku 5.5 (`claude-haiku-5-5`). OpenAI, Gemini and OpenRouter work the same way through `TG_MODEL` and their key. There is no checker or judge model: comparing tool-call sequences is plain code and gives the same verdict every time. Your own agent chooses its model itself; reading `TG_MODEL` is a convention, not a requirement.
+**Models by role.** There is one model role: the agent under test, because the model is part of what the gate tests. The sample agent uses Claude Opus 5.5 (`claude-opus-5-5`) by default; the study's "weaker model" change moves it to Claude Haiku 5.5 (`claude-haiku-5-5`). OpenAI, Gemini and OpenRouter work the same way through `TG_MODEL` and their key, and so do local and compatible servers (next section). There is no checker or judge model: comparing tool-call sequences is plain code and gives the same verdict every time. Your own agent chooses its model itself; reading `TG_MODEL` is a convention, not a requirement.
 
 **Without a key**, `tg check` stops before replaying anything and says which variable to set (exit code 2). `tg serve` instead switches a sample agent to the stand-in and says so on every page; any other agent cannot be run from the page until its key is set, and the page says that too.
 
@@ -178,6 +180,24 @@ Keys come only from the environment; nothing reads or writes a key file, and no 
 | `tg record`, `tg calibrate`, `tg preflight`, `tg import-otel`, `tg study` | see `tg <command> --help` |
 
 `tg check` writes `comment.md` (the PR comment), `summary.json`, `check.json` (every route the runs took and where each left the approved one; `tg serve` reads it) and `report.html` (one self-contained file, fonts included), and adds a line to `history.jsonl` (each case's verdict and counts, the last 200 checks), which the flaky-case report reads.
+
+## Run it on a local model
+
+`TG_MODEL=local:<model>` replays on a model you run yourself, so a check costs no API money and no key: Ollama (`http://localhost:11434/v1`, the default), LM Studio, llama.cpp's `llama-server` or vLLM, anything that offers an OpenAI-style `/v1/chat/completions` with tool calls. For another OpenAI-compatible endpoint, such as a LiteLLM gateway you pay for, use `compat:<model>` with `COMPAT_LLM_BASE_URL` (required) and `COMPAT_LLM_API_KEY`; its cost comes from the price table or is "not known", never guessed.
+
+```
+ollama serve                          # or the Ollama app; start it with a long context, see below
+ollama pull qwen3:8b
+TG_MODEL=local:qwen3:8b uv run tg record --cases cases      # approve a route on it
+TG_MODEL=local:qwen3:8b uv run tg check  --cases cases
+export LOCAL_LLM_BASE_URL=http://localhost:1234/v1          # LM Studio, or any other address
+```
+
+Before a record, a check, a calibration or a migration starts, the gate asks the server for its models (one request, a 3-second wait) and stops with one sentence if it cannot go on: `No local model server at http://localhost:11434/v1. Start one (with Ollama: `ollama serve`) or set LOCAL_LLM_BASE_URL to where yours listens.`, or the server lacks the model (with the `ollama pull` to run), or refuses the key. Nothing is replayed first. `compat:` is stopped the same way, except that a gateway with no model list is still used. In `tg serve`, a missing server puts the sample agent on its stand-in and says why on every page.
+
+A run on a local model has no bill: the recording's usage says `billing: local` with a cost of 0, the models are labelled "local model, no API cost" on the pages, in the report and in the JUnit file, and the PR comment's last line reads "local model, no API cost" instead of a dollar amount (a mix of local and API runs reads "$x for the API calls; local-model calls are free"). Your own `OPENAI_API_KEY` is never sent to a local server.
+
+What to expect: a small local model fails more tool calls than a hosted one (it answers in prose or writes the call as text, which is reported as a plain answer, never turned into a call), so its deviation rate will be higher and `tg calibrate` matters more. Ollama's default context is 4096 tokens, too small for an agent's prompt and tools, and Ollama's documentation says agents need at least 64k: start it with `OLLAMA_CONTEXT_LENGTH=65536 ollama serve` (the OpenAI-style API cannot set it per request). Replays on a local model are slower than the model-free cassette tier, and as nondeterministic as any model. The hosted try-it never uses these two providers: public mode removes `LOCAL_LLM_BASE_URL` and `COMPAT_LLM_BASE_URL` from its environment along with the keys.
 
 ## Running on a remote server
 
@@ -580,7 +600,7 @@ src/trajectory_gate/
                    and more cases (conversations, tool faults) in more.py
   flaky.py         check history and the flaky-case report;  faults.py  declared tool faults
   study/           the fixed mutations and the study runner
-  llm/             one interface over Anthropic, OpenAI, Gemini and OpenRouter (vendored)
+  llm/             one interface over Anthropic, OpenAI, Gemini and OpenRouter, plus local and OpenAI-compatible servers (vendored from agentllm 244e241)
 ```
 
 ## Departures from the design

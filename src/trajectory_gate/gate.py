@@ -127,6 +127,7 @@ class CaseVerdict:
     replays: list[Recording] = field(repr=False, default_factory=list)
     reason: str = ""
     cost_usd: float | None = None
+    billing: str = "api"  # api | local | mixed: "local" means the replays ran on a model the user runs, so cost_usd is 0 and no bill
     # The second test, for a deviating case with a baseline: P(this few deviations | rate = baseline + margin).
     p_pass: float | None = None
     margin: float | None = None
@@ -240,6 +241,12 @@ def cassette_case(path: Path, factory: AgentFactory, suite: dict[str, Any] | Non
     return v
 
 
+def billing_of(replays: list[Recording]) -> str:
+    """"local" when every replay ran on a model the user runs, "api" when none did, else "mixed"."""
+    kinds = {(r.usage or {}).get("billing", "api") for r in replays}
+    return kinds.pop() if len(kinds) == 1 else ("mixed" if kinds else "api")
+
+
 def run_case(path: Path, factory: AgentFactory | None, *, workers: int = 5, suite: dict[str, Any] | None = None,
              stop: threading.Event | None = None, alpha: float | None = None, cases: int = 1,
              runs: list[Recording] | None = None) -> CaseVerdict:
@@ -288,7 +295,7 @@ def run_case(path: Path, factory: AgentFactory | None, *, workers: int = 5, suit
     cost = None if any(c is None for c in costs) else sum(costs)
     n = len(runs)
     verdict = CaseVerdict(rec.case, "pass", n, deviations, violations, None, baseline_rate(rules.baseline), runs, replays,
-                          cost_usd=cost, baseline_measured=rules.baseline, pass_when=pass_when, quarantined=rules.verdict.get("quarantine"),
+                          cost_usd=cost, billing=billing_of(replays), baseline_measured=rules.baseline, pass_when=pass_when, quarantined=rules.verdict.get("quarantine"),
                           inputs=rec.inputs)
     if escalating and n < total:
         verdict.saved = total - n

@@ -32,7 +32,7 @@ from .llm.factory import KEY_VARS
 from .recording import Recording, now_iso
 from .report import load_check, write_report
 from .rules import Rules, RulesError, load_suite
-from .targets import DEFAULT_AGENT, TargetError, build, check_meta, load, missing_key, model_info
+from .targets import DEFAULT_AGENT, ENDPOINT_PROVIDERS, TargetError, build, check_meta, load, missing_key, model_info, short_reason
 from .viewer import render
 
 STATIC = Path(__file__).with_name("static")
@@ -132,7 +132,7 @@ class Config:
             agent = build(self.target)
             if (reason := missing_key(agent)) is not None:
                 provider = model_info(agent)["provider"]
-                short = f"no key for {provider} is set ({' or '.join(KEY_VARS[provider])})"
+                short = short_reason(reason) if provider in ENDPOINT_PROVIDERS else f"no key for {provider} is set ({' or '.join(KEY_VARS[provider])})"
         except TargetError as exc:
             reason = short = str(exc)
         if reason and callable(getattr(self.target, "use_stand_in", None)):

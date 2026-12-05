@@ -251,7 +251,8 @@ def test_the_front_door_says_how_to_use_it_with_your_own_ai_tool(site):
     section = text[start:text.index("</section>", start)]
     for words in ("tg run-cli --engine claude-code", "--from-runs runs", "--bill-api-key", "never reads a login or credential file",
                   "tg mcp-proxy --record", "--replay", "tg mcp-tools --against", "[mcp_servers.orders]", "&quot;mcpServers&quot;",
-                  "Antigravity", "main branch", "Cursor"):
+                  "Antigravity", "main branch", "Cursor", "Replay on a model of your own", "TG_MODEL=local:qwen3:8b", "no API money",
+                  "local model, no API cost", "at least 64k", "#run-it-on-a-local-model"):
         assert words in section, words
     assert "trajectory-gate@main" not in section  # the released Action is still the one the page offers
     import html as _html
