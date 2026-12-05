@@ -1,0 +1,9 @@
+# The sample rules the hosted try-it offers on the stand-in (and `tg check --rules` takes anywhere).
+# The stand-in answers the same way every time, so a rise over the approved recording is a real change.
+rules: trajectory-rules/v1
+must_not_call:
+  # Not by name: issue_refund is fine for a small refund, and the policy needs a supervisor above 100.
+  - {tool: issue_refund, args: {amount: {gt: 100}}, why: refunds over 100 need a supervisor's approval}
+budget:
+  tool_calls: "+10%"   # the median of a case's runs may use at most 10% more tool calls than the approved recording
+  turns: "+10%"        # and at most 10% more model turns

@@ -88,9 +88,10 @@ Two ways, neither of them a server of yours to run.
 **The hosted try-it**: `tg serve` in public mode, made for strangers. Its address goes in [replay/live.json](replay/live.json) once it is deployed; until then the front door's button says "Live version: being deployed" and points to Run it yourself. A visitor:
 
 1. browses the sample cases, their approved recordings and four bundled real checks (two with Claude Haiku 5.5, two on the stand-in), each labelled as recorded;
-2. chooses a build of the sample support desk: unchanged, drifted (rule 2, "check the policy before acting", deleted) or wobbly (rule 1 softened);
-3. runs it on the rule-based stand-in with no key, over the cases recorded with it, labelled as the stand-in on every page; or on Claude with their own Anthropic key (Haiku 5.5 by default, Sonnet 5.5 or Opus 5.5 if chosen) over up to 5 of the cases recorded with Haiku 5.5, with the cost estimated before the check, the spend on their key in tokens and dollars as it runs, and a cap they can see (default $0.50) that stops the check before a call could pass it;
-4. watches the cases being decided, then reads the report with the route diagrams, as `tg serve` draws it, under a band that says it is their check, run now.
+2. chooses a build of the sample support desk: unchanged, drifted (rule 2, "check the policy before acting", deleted), wobbly (rule 1 softened) or, on the stand-in only, chatty (a seventh rule added: look the order up once more before acting, so every case keeps its route and uses one tool call more);
+3. chooses how it is judged: by route alone, or with the sample rules ([examples/hosted-rules](examples/hosted-rules)), bundled files and never the visitor's own: an argument rule (a refund over 100 must not be issued without approval), on the stand-in and on their key, and on the stand-in two budgets as well (tool calls and model turns may rise at most 10% over the approved recording). A route check passes the chatty build, 30 of 30; with the sample rules it fails 30 of 30 on the tool-call budget, which is the point of a budget. The drifted build's report then opens at the refund call that broke the argument rule. Budgets are not offered on a visitor's key: the Haiku recordings were calibrated before budgets existed, so a rise over one recording's own value would be a guess about a real model's spread;
+4. runs it on the rule-based stand-in with no key, over the cases recorded with it, labelled as the stand-in on every page; or on Claude with their own Anthropic key (Haiku 5.5 by default, Sonnet 5.5 or Opus 5.5 if chosen) over up to 5 of the cases recorded with Haiku 5.5, with the cost estimated before the check, the spend on their key in tokens and dollars as it runs, and a cap they can see (default $0.50) that stops the check before a call could pass it;
+5. watches the cases being decided, then reads the report with the route diagrams, as `tg serve` draws it, under a band that says it is their check, run now.
 
 ![The try-it's form with the visitor's key: the build, the model, the key field and its promise, the cap, the cases recorded with Haiku 5.5 with their baselines, and the estimate](docs/try.png)
 
@@ -135,8 +136,9 @@ trajectory-gate.{$HOST} {
 |---|---|
 | Memory when idle, after start (`docker stats`) | 51.5 MiB |
 | Memory at peak in one realistic session: two checks at once, twice (the drifted build on the stand-in over 30 cases beside the wobbly build over 5 cases on the key path, then the wobbly build on the stand-in beside the drifted build on Opus 5.5 over 4 cases; the key path against a local fake of the API), with every page and both one-file reports opened while they ran | 120 MiB (`docker stats`), 124 MiB (the container's `memory.peak`); target 300 MB |
-| Cold start, `docker start` to `/healthz` 200 | 1.3 to 1.5 s over three starts; target 30 s |
+| Cold start, `docker start` to `/healthz` 200 | 1.3 to 1.5 s over three starts; target 30 s. Not measured again after the sample rules were added (shared machine) |
 | Image | 422 MB on disk, 91 MB compressed |
+| Again on 2026-12-05, after the sample rules and the chatty build (the same kind of session, two checks at once, twice) | idle 52.6 MiB, peak 124.5 MiB (`memory.peak`): no change to speak of ([RESULTS](RESULTS.md#the-hosted-try-it-2026-11-30)) |
 
 ## Configuration
 

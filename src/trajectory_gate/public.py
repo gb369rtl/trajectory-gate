@@ -49,8 +49,8 @@ from .llm.anthropic_llm import AnthropicLLM
 from .llm.factory import KEY_VARS
 from .recording import now_iso
 from .report import check_record, load_check
-from .rules import Rules, RulesError
-from .sample import drifted, target, wobbly
+from .rules import Rules, RulesError, load_suite
+from .sample import chatty, drifted, target, wobbly
 from .server import RUNNING, STATIC, CaseFile, CheckRun, read_cases
 from .viewer import FRAME_CSP, PAGE_CSP, render, report_csp
 
@@ -93,6 +93,7 @@ class Build:
     agent: str  # the module, as a check record names it
     stand_in: Callable[[], Any]
     on: Callable[[Any], Any]
+    stand_in_only: bool = False  # its effect is shown on the stand-in; nothing here measures it on a real model
 
 
 BUILDS = {
@@ -102,7 +103,14 @@ BUILDS = {
                      drifted.stand_in_agent, drifted.agent_on),
     "wobbly": Build("wobbly", "Wobbly: rule 1 softened", "the wobbly build", wobbly.DESCRIPTION, "trajectory_gate.sample.wobbly",
                     wobbly.stand_in_agent, wobbly.agent_on),
+    "chatty": Build("chatty", "Chatty: a rule added", "the chatty build", chatty.DESCRIPTION, "trajectory_gate.sample.chatty",
+                    chatty.stand_in_agent, chatty.agent_on, stand_in_only=True),
 }
+
+# The rules a visitor may ask for: bundled files, never their own. On the stand-in the budgets are deterministic, so a rise is a
+# real change; on a visitor's key there is only the argument rule, because the Haiku recordings were calibrated before budgets.
+RULES = {"stand-in": "examples/hosted-rules/stand-in.yaml", "key": "examples/hosted-rules/key.yaml"}
+RULE_CHOICES = ("route", "sample")
 
 
 @dataclass(frozen=True)
@@ -172,10 +180,16 @@ class Choice:
     model: str  # STAND_IN or a model id
     cases: tuple[str, ...]  # empty: every case of the set
     cap_usd: float  # 0 on the stand-in
+    rules: str = "route"  # route: the comparison alone; sample: also the bundled rules file
 
     @property
     def on_key(self) -> bool:
         return self.model != STAND_IN
+
+    @property
+    def rules_file(self) -> str | None:
+        """The bundled rules file this check is judged with, or None for the route comparison alone."""
+        return RULES["key" if self.on_key else "stand-in"] if self.rules == "sample" else None
 
     def model_record(self) -> dict[str, Any]:
         if not self.on_key:
@@ -215,9 +229,14 @@ def parse_choice(body: Any) -> Choice:
         raise Refused(400, "The request was not understood. Reload the page and try again.")
     build, set_name, model = body.get("build"), body.get("set"), body.get("model")
     if build not in BUILDS:
-        raise Refused(400, "Choose one of the three builds.")
+        raise Refused(400, "Choose one of the builds.")
     if model != STAND_IN and model not in MODELS:
         raise Refused(400, "Choose the stand-in, or one of the Claude models.")
+    if BUILDS[build].stand_in_only and model != STAND_IN:
+        raise Refused(400, f"{BUILDS[build].title.split(':')[0]} is shown on the stand-in only: nothing here measures it on a real model.")
+    rules = body.get("rules", "route")
+    if not isinstance(rules, str) or rules not in RULE_CHOICES:
+        raise Refused(400, "Choose the route comparison or the sample rules; the rules are not yours to send.")
     if set_name not in SETS:
         raise Refused(400, "Choose one of the sets of cases.")
     chosen = SETS[set_name]
@@ -243,7 +262,7 @@ def parse_choice(body: Any) -> Choice:
             cap = math.nan
         if not LIMITS.cap_min_usd <= cap <= LIMITS.cap_max_usd:
             raise Refused(400, f"Set a cap from ${LIMITS.cap_min_usd:.2f} to ${LIMITS.cap_max_usd:.2f}.")
-    return Choice(build, set_name, model, cases, round(cap, 2))
+    return Choice(build, set_name, model, cases, round(cap, 2), rules)
 
 
 # ---- checks ---------------------------------------------------------------------
@@ -270,7 +289,8 @@ class VisitorRun(CheckRun):
     def snapshot(self) -> dict[str, Any]:
         snap = super().snapshot()
         c = self.choice
-        return snap | {"id": self.id, "choice": {"build": c.build, "set": c.set, "model": c.model, "cases": list(c.cases), "cap_usd": c.cap_usd},
+        return snap | {"id": self.id, "choice": {"build": c.build, "set": c.set, "model": c.model, "cases": list(c.cases), "cap_usd": c.cap_usd,
+                                                 "rules": c.rules},
                        "spend": self.spend, "report": self.record is not None}
 
     def on_spend(self, spent: dict[str, Any]) -> None:
@@ -362,8 +382,9 @@ def execute(run: VisitorRun, key: str | None, limits: Limits = LIMITS) -> None:
         timer.start()
         log.info("check %s… started: %s build, %s, %s, %s cases", run.id[:6], choice.build, choice.set, choice.model,
                  len(choice.cases) or "all")
+        suite = load_suite(Path(choice.rules_file)) if choice.rules_file else None
         result = run_suite(Path(chosen.cases), factory, workers=workers, only=list(choice.cases) or None,
-                           progress=run.emit, stop=run.stop_flag)
+                           progress=run.emit, stop=run.stop_flag, suite=suite)
     except Stopped:
         snap = run.snapshot()
         decided = f"{snap['decided']} of {snap['total']} cases were decided; a check stopped early has no report."
@@ -379,7 +400,7 @@ def execute(run: VisitorRun, key: str | None, limits: Limits = LIMITS) -> None:
         run.finish("error", "failed", {"message": "The check stopped with an error on the server. Nothing more was spent; try again."})
     else:
         meta = {"agent": build.agent, "agent_description": build.description, "model": choice.model_record(),
-                "cases_dir": chosen.cases, "rules_file": None, "build": None, "started_at": started, "finished_at": now_iso()}
+                "cases_dir": chosen.cases, "rules_file": choice.rules_file, "build": None, "started_at": started, "finished_at": now_iso()}
         record = check_record(result, **meta)
         record["flaky"] = flaky_report(record, [entry(record)])
         if meter is not None:
@@ -632,7 +653,7 @@ def serve(host: str, port: int, root: Path) -> None:
     os.chdir(root)
     removed = scrub_environment()
     visitor_key.base_url()  # an address that is not this machine stops the server here, before any key arrives
-    missing = [p for p in (*(s.cases for s in SETS.values()), *(r.report for r in REPORTS.values()), ci_page.COST_RECORD)
+    missing = [p for p in (*(s.cases for s in SETS.values()), *(r.report for r in REPORTS.values()), *RULES.values(), ci_page.COST_RECORD)
                if not Path(p).exists()]
     if missing:
         raise SystemExit(f"public mode needs the bundled recordings, missing here ({root}): {', '.join(missing)}")

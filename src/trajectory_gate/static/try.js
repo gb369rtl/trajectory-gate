@@ -37,6 +37,12 @@
   function sync() {
     var key = onKey(), current = val("set"), first = null;
     keyPanel.hidden = !key;
+    form.querySelectorAll("#builds .option").forEach(function (opt) {  // a build shown on the stand-in only is not offered on a key
+      var fits = !opt.dataset.on || (opt.dataset.on === "key") === key, input = opt.querySelector("input");
+      opt.hidden = !fits;
+      input.disabled = !fits;
+      if (!fits && input.checked) document.getElementById("build-unchanged").checked = true;
+    });
     form.querySelectorAll("#sets .option").forEach(function (opt) {
       var fits = (opt.dataset.on === "key") === key, input = opt.querySelector("input");
       opt.hidden = !fits;
@@ -110,7 +116,7 @@
     e.preventDefault();
     var key = onKey(), set = val("set"), build = val("build");
     var body = { build: build, set: set, model: key ? model.value : data.standIn, cases: key ? picked(set) : [],
-                 cap_usd: key ? Number(cap.value) : 0 };
+                 cap_usd: key ? Number(cap.value) : 0, rules: val("rules") || "route" };
     var headers = { "Content-Type": "application/json" };
     if (key) {
       var k = keyInput.value.trim();

@@ -361,7 +361,10 @@ def verdict_line(record: dict[str, Any]) -> str:
     if verdict == "inconclusive":
         return f"inconclusive: {undecided} of {c['cases']} cases could not be told apart from their baselines"
     also = f", {undecided} inconclusive" if undecided else ""
-    return f"failed: {c['failed']} of {c['cases']} cases drifted{also}"
+    # As the pull request comment says it: a case over a budget kept its route, so "drifted" would be wrong.
+    over = sum(1 for case in record.get("cases", []) if any(b.get("status") == "fail" for b in case.get("budget") or []))
+    what = f"failed ({over} over budget)" if over else "drifted"
+    return f"failed: {c['failed']} of {c['cases']} cases {what}{also}"
 
 
 def flaky_table(record: dict[str, Any], *, link: str = "#case-", case_href: Callable[[str], str] | None = None) -> str:

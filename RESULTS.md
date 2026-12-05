@@ -60,6 +60,14 @@ The verdicts are the same as on 2026-11-27. In the timeout case, every run that 
 | Cold start, `docker start` to `/healthz` 200 | 1.3, 1.5 and 1.3 s; the target is 30 s |
 | Image | 422 MB on disk, 91 MB compressed |
 
+**Again on 2026-12-05, after the sample rules and the chatty build were added** (the same machine, shared with other work, amd64; the container on the host network on port 8071 with the fake Anthropic API on 8075; the same kind of session: the chatty build on the stand-in over 30 cases with the sample rules beside the drifted build on the key path over the four Haiku cases; then the drifted build on the stand-in over 30 cases with the sample rules beside the wobbly build over 4 of the study's cases on Opus 5.5, which stopped at its $0.50 cap; every page and one-file report opened while they ran):
+
+| What | Result |
+|---|---|
+| Memory when idle, after start | 52.6 MiB (`docker stats`) |
+| Memory at peak in that session | 124.5 MiB (the container's cgroup `memory.peak`); 119.9 MiB (`docker stats`, read after the session); the target is 300 MB |
+| Cold start, `docker start` to `/healthz` 200 | not measured yet (shared machine); the 2026-11-30 figures above stand for the code before this change |
+
 **One real check through the visitor's-key path** (the one smoke run allowed, through the budget gate, which stood in for a visitor's key): the drifted build (rule 2, check the policy before acting, deleted) over the four cases recorded with Claude Haiku 5.5, on **Claude Haiku 5.5**, started from the form with a $0.10 cap. Its record was kept in memory only, as public mode does; the numbers below are from the app's state and pages.
 
 | Case (baseline) | Replays | Deviated | Verdict |
